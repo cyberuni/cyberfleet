@@ -26,3 +26,17 @@ The crew works under four rules:
   joined.
 - **Judgment and routine run at different costs.** Decisions run on the expensive model tier, routine steps on a
   cheaper one.
+
+## Non-goals
+
+- **N1 Not a session runtime.** Starting, messaging, and closing agent sessions is the work of the session runtime,
+  `cyberlegion`. `cyberfleet` directs sessions through it.
+- **N2 Not a plan store.** The plan is the issues in each project's tracker. `cyberfleet` keeps no plan of its own.
+- **N3 Not CI or a merge queue.** The crew lands work through each project's own checks and merge queue, and replaces
+  neither.
+- **N4 One Council, no teams.** A fleet serves one Council. Several people sharing a fleet, with roles or permissions
+  among them, is excluded.
+- **N5 Not an MCP server or a long-running service.** The crew acts through commands and files on the machine. No
+  service has to stay up for the fleet to work.
+- **N6 One machine.** A fleet runs on one machine. Ships on several machines working as one fleet are excluded.
+- **N7 No crew building.** Creating or tuning the crew members themselves, the Mechanic's work, is excluded.
