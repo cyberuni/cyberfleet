@@ -51,7 +51,7 @@ connected wherever the Council invokes it, including inside a project an agent i
   `cyberlegion` release that supports registering a standing owner with a home. Leave the hub without a standing `operator`.
 - When the Council wants Operator to spawn any ship at all — the fleet's first, a new peer session,
   or a parallel worktree-ship on a project that is already a ship: `cyberlegion unit spawn --harness
-  <claude|cursor|codex> --handle <name> --task "<self-contained brief>" --at workspace` — the brief
+  <claude|cursor|codex> --handle <name> --model <model> --effort <effort> --task "<self-contained brief>" --at workspace` — the brief
   must stand on its own since the new Pod starts cold and reads it through its own SessionStart
   hook, and `--at workspace` opens the ship in its own herdr workspace rather than a pane crowding a
   neighbor's. The brief's return address is **this session's own registered handle** — the session
@@ -59,6 +59,12 @@ connected wherever the Council invokes it, including inside a project an agent i
   `operator` is the captain's, which never saw this brief. The brief also names the fallback: if
   that handle resolves to no live unit, report to `operator` instead. Every spawn is Operator's,
   including parallel work on a project that is already a ship — Pod never spawns.
+- **The model comes from one table.** Before each spawn, load **`model-tier-governance`** and pass the
+  `--model <model> --effort <effort>` of its row for the mission's tier (the tier the Council gave the
+  order; `unspecified` when it gave none). Never pick a model here or in a brief. Producing work moves
+  up one step only after two failures of the same brief; a rejected model is never retried; judging
+  and measuring work never moves. Tell the Council the model that ran for each pod, and every
+  escalation or refusal.
 - Every brief sets the pod's side of the watch, in the brief itself: open a pull request and shepherd
   it until CI is green, with a per-turn timeout (12 minutes unless the work needs longer) and which
   review threads to resolve (by default, fixed ones and discarded bot findings); report on
@@ -70,7 +76,7 @@ connected wherever the Council invokes it, including inside a project an agent i
   a pod that is not told how to reach it reaches for its harness's own messaging tool, which cannot see
   cyberlegion handles, so the report is lost. Name the thread id in the brief and write the command
   out with it: `cyberlegion mail send --to <return handle> --thread <thread id> --subject "<done|blocked>: <work item>"
-  --body "<pull request URL, CI state, anything held>"`. Say not to use the harness's own messaging
+  --body "<pull request URL, CI state, model that ran, anything held>"`. Say not to use the harness's own messaging
   tool (Claude Code's SendMessage and the like) for fleet handles. The fallback goes through the same
   command: if the return handle resolves to no live unit, the same send with `--to operator`.
 - **This session can lose its own identity mid-order** (a device shutdown and a multiplexer resume).

@@ -1,0 +1,83 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+// `ready` emits each mission's `modelTier`, and no spawn used it: every pod ran on the harness
+// default. cyber-civitas decision 0013 gives model choice one source (one role table), escalates
+// producing work one step only after two failures of the same brief, never retries a rejected
+// model, and has the report name the model that ran. These checks pin the rule in the places that write
+// a pod brief, and pin the table to one file.
+
+const PLUGIN_ROOT = new URL('../', import.meta.url)
+// Markdown wraps long lines, so match against the text with whitespace collapsed.
+const read = (path: string) => readFileSync(fileURLToPath(new URL(path, PLUGIN_ROOT)), 'utf8').replace(/\s+/g, ' ')
+const governance = read('skills/model-tier-governance/SKILL.md')
+const operator = read('skills/operator/SKILL.md')
+const headless = read('agents/headless-operator.md')
+
+const TABLE_ROW = /^\| `[a-z]+`/m
+
+describe('model-tier-governance: the one tier table', () => {
+	const raw = readFileSync(fileURLToPath(new URL('skills/model-tier-governance/SKILL.md', PLUGIN_ROOT)), 'utf8')
+
+	it('maps each tier to the --model and --effort the spawn passes, and the step above it', () => {
+		expect(raw).toMatch(/\| `modelTier` \| `--model` \| `--effort` \| One step up \|/)
+		for (const tier of ['light', 'standard', 'deep', 'unspecified']) {
+			expect(raw).toMatch(new RegExp(`^\\| \`${tier}\``, 'm'))
+		}
+	})
+
+	it('holds an unknown tier rather than guessing a model', () => {
+		expect(governance).toMatch(/unknown tier/i)
+		expect(governance).toMatch(/never guess/i)
+	})
+
+	it('escalates producing work one step only after two failures of the same brief', () => {
+		expect(governance).toMatch(/two failures of the same brief/)
+		expect(governance).toMatch(/one step up/i)
+	})
+
+	it('never retries a rejected model', () => {
+		expect(governance).toMatch(/never (requested|retried) again|never retr(y|ies)/i)
+		expect(governance).toMatch(/refused/)
+	})
+
+	it('never escalates judging or measuring work', () => {
+		expect(governance).toMatch(/judging (and|or) measuring work never escalates/i)
+	})
+
+	it('has the report name the model that ran', () => {
+		expect(governance).toMatch(/names the model (and effort )?that ran/i)
+	})
+
+	it('cites decision 0013', () => {
+		expect(governance).toMatch(/0013-model-choice-and-escalation/)
+	})
+
+	it('is the only file that carries the table', () => {
+		const operatorRaw = readFileSync(fileURLToPath(new URL('skills/operator/SKILL.md', PLUGIN_ROOT)), 'utf8')
+		const headlessRaw = readFileSync(fileURLToPath(new URL('agents/headless-operator.md', PLUGIN_ROOT)), 'utf8')
+		expect(operatorRaw).not.toMatch(/\| `modelTier` \|/)
+		expect(headlessRaw).not.toMatch(/\| `modelTier` \|/)
+		expect(TABLE_ROW.test(raw)).toBe(true)
+	})
+})
+
+describe.each([
+	['operator skill', operator],
+	['headless-operator', headless],
+])('%s', (_name, text) => {
+	it('loads model-tier-governance for the spawn and passes --model and --effort from it', () => {
+		expect(text).toMatch(/model-tier-governance/)
+		expect(text).toMatch(/--model <model> --effort <effort>/)
+	})
+
+	it('states the escalation and never-retry rules', () => {
+		expect(text).toMatch(/two failures of the same brief/)
+		expect(text).toMatch(/rejected model is never retried/i)
+	})
+
+	it('has the report name the model that ran', () => {
+		expect(text).toMatch(/model that ran/)
+	})
+})
