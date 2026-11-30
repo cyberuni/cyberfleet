@@ -102,6 +102,17 @@ harness's own messaging tool, which cannot reach cyberlegion handles.
   only after two failures of the same brief, counted from the brief's thread, since a tick keeps no
   memory; a rejected model is never retried; judging and measuring work never moves. The return packet
   names the model that ran for each pod, and every escalation or refusal.
+- **Every brief has the five parts of
+  [0011](https://cyber-uni.github.io/decisions/0011-goals-and-done-checks-are-settled/), and no how:**
+  the goal; a done check that passes or fails; the proof to bring back (the pull request URL, a file
+  and line, the CI state); what is known; and the constraints, among them the watch the in-session
+  Operator's briefs set. Build them from the mission's `briefPointer`. Only the goal and the done check
+  are settled: a cause or a method the brief source states goes under what is known, as hypotheses for
+  the pod to test and report on, never as steps.
+- **The result comes back as a summary plus a pointer, not raw output:** a few lines on what was done
+  and found, each hypothesis confirmed or overturned, and the model that ran, with the pull request URL
+  or file path that holds the rest. The return packet carries the same: summaries and pointers, never
+  a pod's diff, log, or file contents.
 
 ## Report and ask via the relay
 

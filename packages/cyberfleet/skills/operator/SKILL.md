@@ -65,6 +65,17 @@ connected wherever the Council invokes it, including inside a project an agent i
   up one step only after two failures of the same brief; a rejected model is never retried; judging
   and measuring work never moves. Tell the Council the model that ran for each pod, and every
   escalation or refusal.
+- **Every brief has the five parts of
+  [0011](https://cyber-uni.github.io/decisions/0011-goals-and-done-checks-are-settled/), and no how:**
+  the goal; a done check that passes or fails, never a matter of degree; the proof to bring back (the
+  pull request URL, a file and line, the CI state); what is known; and the constraints, among them the
+  watch below. Only the goal and the done check are settled. Write a cause or a method from the
+  Council's words under what is known, as hypotheses for the pod to test and report on, never as steps
+  to follow. The pod chooses how to do the work.
+- **The result comes back as a summary plus a pointer, not raw output:** a few lines on what was done
+  and found, each hypothesis confirmed or overturned, and the model that ran, with the pull request URL
+  or file path that holds the rest. Never ask a pod to paste a diff, a log, or a file's contents into
+  its report.
 - Every brief sets the pod's side of the watch, in the brief itself: open a pull request and shepherd
   it until CI is green, with a per-turn timeout (12 minutes unless the work needs longer) and which
   review threads to resolve (by default, fixed ones and discarded bot findings); report on

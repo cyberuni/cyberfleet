@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest'
 // `ready` emits each mission's `modelTier`, and no spawn used it: every pod ran on the harness
 // default. cyber-civitas decision 0013 gives model choice one source (one role table), escalates
 // producing work one step only after two failures of the same brief, never retries a rejected
-// model, and has the report name the model that ran. These checks pin the rule in the places that write
+// model, and has the report name the model that ran. Decision 0011 gives every brief five parts
+// and every result a summary plus a pointer. These checks pin both rules in the places that write
 // a pod brief, and pin the table to one file.
 
 const PLUGIN_ROOT = new URL('../', import.meta.url)
@@ -79,5 +80,20 @@ describe.each([
 
 	it('has the report name the model that ran', () => {
 		expect(text).toMatch(/model that ran/)
+	})
+
+	it('writes the brief in the five parts of 0011, with no how', () => {
+		expect(text).toMatch(/goal/i)
+		expect(text).toMatch(/done check that passes or fails/i)
+		expect(text).toMatch(/proof to bring back/i)
+		expect(text).toMatch(/what is known/i)
+		expect(text).toMatch(/constraints/i)
+		expect(text).toMatch(/hypothes[ie]s/i)
+		expect(text).toMatch(/0011-goals-and-done-checks-are-settled/)
+	})
+
+	it('takes the result back as a summary plus a pointer, not raw output', () => {
+		expect(text).toMatch(/summary plus a pointer/i)
+		expect(text).toMatch(/not raw output/i)
 	})
 })
