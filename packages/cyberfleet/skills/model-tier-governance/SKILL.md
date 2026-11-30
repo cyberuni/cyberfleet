@@ -17,7 +17,9 @@ mission's own record carries), the brief's failure record on its thread, and the
 
 ## 1. Pick the model from the table
 
-Read the tier and pass this row's `--model` and `--effort` to `cyberlegion unit spawn`. The flag wins
+The tier words `top`, `mid`, and `low`, under the key `model-tier`, are civitas decision
+[0014](https://cyber-uni.github.io/decisions/0014-model-tiers/)'s. Read the tier and pass this row's
+`--model` and `--effort` to `cyberlegion unit spawn`. The flag wins
 over any agent definition and the harness default, so the table is the one source.
 
 | `model-tier` | `--model` | `--effort` | One step up |

@@ -31,4 +31,5 @@ It does not rank or claim missions, write briefs, or merge. Those are the operat
 
 The rules come from civitas decision
 [0013](https://cyber-uni.github.io/decisions/0013-model-choice-and-escalation/), which records the
-pstack research behind them. No tier vocabulary existed for it, so this skill sets one.
+pstack research behind them. The tier words (`top`, `mid`, `low`, under the key `model-tier`) come
+from civitas decision [0014](https://cyber-uni.github.io/decisions/0014-model-tiers/).

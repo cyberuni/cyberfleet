@@ -28,6 +28,10 @@ describe('model-tier-governance: the one tier table', () => {
 		}
 	})
 
+	it('cites decision 0014 where the tier words are defined', () => {
+		expect(governance).toMatch(/0014-model-tiers/)
+	})
+
 	it('runs unspecified as mid', () => {
 		expect(raw).toMatch(/^\| `unspecified` \| `sonnet` \| `medium` \| `top` \|/m)
 		expect(governance).toMatch(/`unspecified` .*runs as `mid`/)
