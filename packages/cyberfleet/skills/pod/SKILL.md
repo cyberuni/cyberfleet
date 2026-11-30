@@ -25,6 +25,10 @@ folder to decide whether it is allowed to work here, and it never spawns (that i
   --handle <name>` then `cyberlegion mail inbox --unread`; read and speak any mail before acting
   further. Receive the mission brief with `cyberlegion mail read <msg-id> --ack` so the brief is
   consumed in the same step it is read — never leave the brief dangling as unread mail.
+- **A spawned pod reads the worker contract first.** Its brief's first line names
+  [worker.md](references/worker.md), the rules every pod cyberfleet spawns follows: read it before
+  anything else, even before the brief's other lines, and open every report with its version line,
+  quoted exactly. The spawner rejects a report that does not quote it.
 - **Report from the identity you were spawned under.** A device shutdown and a multiplexer resume can
   leave this session on another unit, and your spawner, which knows only your old handle, would then
   get reports from a stranger and send its calls where you no longer read. Before each report, run

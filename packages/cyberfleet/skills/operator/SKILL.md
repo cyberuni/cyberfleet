@@ -65,6 +65,12 @@ connected wherever the Council invokes it, including inside a project an agent i
   up one step only after two failures of the same brief; a rejected model is never retried; judging
   and measuring work never moves. Tell the Council the model that ran for each pod, and every
   escalation or refusal.
+- **Every brief names the worker contract on its first line.** The contract is the file `worker.md` in
+  the `references` folder of this plugin's `pod` skill, whose folder is the sibling of this skill's. The brief's first line
+  is exactly `Read <absolute path of worker.md> before anything else.`, with the path resolved on this
+  machine, so a pod in any repository can open it. The contract holds the rules every pod follows; the
+  brief holds only what belongs to this work. Before writing the brief, read the contract's version
+  line (the line that starts `Contract:`), to check each report against.
 - **Every brief has the five parts of
   [0011](https://cyber-uni.github.io/decisions/0011-goals-and-done-checks-are-settled/), and no how:**
   the goal; a done check that passes or fails, never a matter of degree; the proof to bring back (the
@@ -87,7 +93,7 @@ connected wherever the Council invokes it, including inside a project an agent i
   a pod that is not told how to reach it reaches for its harness's own messaging tool, which cannot see
   cyberlegion handles, so the report is lost. Name the thread id in the brief and write the command
   out with it: `cyberlegion mail send --to <return handle> --thread <thread id> --subject "<done|blocked>: <work item>"
-  --body "<pull request URL, CI state, model that ran, anything held>"`. Say not to use the harness's own messaging
+  --body "<worker contract version line>; <pull request URL, CI state, model that ran, anything held>"`. Say not to use the harness's own messaging
   tool (Claude Code's SendMessage and the like) for fleet handles. The fallback goes through the same
   command: if the return handle resolves to no live unit, the same send with `--to operator`.
 - **This session can lose its own identity mid-order** (a device shutdown and a multiplexer resume).
@@ -118,10 +124,18 @@ connected wherever the Council invokes it, including inside a project an agent i
   **Never write that file**: not to create it, edit it, or widen it, even when the Council asks. Give
   the Council the path and the shape, and let the Council write it.
 - Once a pod is out, **watch it — do not wait to be asked**. Act on each report as it arrives (the
-  doorbell on this session's own handle): gate its pull request against the four-part **clean** bar in
-  `authority-governance` §7 — reported done, no merge conflict (`gh pr view <pr> --json mergeable`), no
-  review requesting changes or left unresolved, CI green on the merged result (`gh pr checks <pr>
-  --watch`). Load **`merge-backstop-governance`** for the merge step.
+  doorbell on this session's own handle).
+  - **A report that does not quote the worker contract's version line is rejected.** Compare its body
+    with the contract's current version line, exactly. When the line is missing or differs, the pod
+    skipped the contract: hold the report (no gate, no merge, pod left running), and reply on its thread
+    `cyberlegion mail send --to <pod handle> --thread <thread id> --subject "rejected: report does not
+    quote the worker contract"`, with a body that names the contract's path and asks the pod to read it,
+    check its work against it, and report again. Act on the report only once it quotes the line. Tell
+    the Council each rejection.
+  - Gate a report that quotes it: gate its pull request against the four-part **clean** bar in
+    `authority-governance` §7 — reported done, no merge conflict (`gh pr view <pr> --json mergeable`), no
+    review requesting changes or left unresolved, CI green on the merged result (`gh pr checks <pr>
+    --watch`). Load **`merge-backstop-governance`** for the merge step.
   - **Clean and covered → merge it** (`gh pr merge`) with no further turn from the Council — the
     Council's reply to the announcement, an order that itself asked for the merges, or the standing
     delegation record is the delegation (`authority-governance` §7) — then

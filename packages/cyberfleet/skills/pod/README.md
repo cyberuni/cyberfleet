@@ -16,6 +16,9 @@ spawns.
 ## What it does
 
 - Registers this session's fleet identity and reads unread mail on entry, acking what it handles.
+- Holds the worker contract (`references/worker.md`): the rules every pod cyberfleet spawns follows.
+  Each brief names it on its first line, and each report opens with its version line, quoted exactly,
+  so the spawner can reject a report from a pod that skipped it.
 - Dispatches mission work to SDD's `start-mission`; Pod is the persona wrapper, not a mission engine.
 - Hails specialist crew aloud when their concern surfaces — never a silent handoff.
 - Checks `cyberfleet missions --format json` for its own ship's `hal` field and, when true, speaks the HAL

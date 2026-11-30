@@ -35,6 +35,10 @@ while capacity K and ready:
   row = model-tier-governance(m's model-tier)  # the one tier table; an unknown tier holds m
   cyberlegion unit spawn <ship> --model <model> --effort <effort>   # AFK -> autonomous; HITL -> human channel
 on mission-done(m):                            # m reports through its existing HANDOFF relay
+  if m's report does not quote the worker contract's version line exactly:
+    hold m: no merge, no retire, pod left running; reply on its thread asking it to read the contract
+    and report again; name the rejection in the return packet
+    continue
   if the summons carries no Council words authorizing this tick's merges:
     hold m: no merge, no retire, pod left running; batch a decision-request naming the merge
     continue
@@ -92,7 +96,7 @@ pane. Dispatch is `cyberlegion unit spawn` with a brief
 that stands on its own (the new Pod starts cold and reads it through its own SessionStart hook) and
 `--at workspace` so each ship opens in its own workspace. The brief names its thread id and spells out
 the exact reply command, as the in-session Operator's does: `cyberlegion mail send --to <return handle>
---thread <thread id> --subject "<done|blocked>: <work item>" --body "<pull request URL, CI state, model that ran, anything held>"`,
+--thread <thread id> --subject "<done|blocked>: <work item>" --body "<worker contract version line>; <pull request URL, CI state, model that ran, anything held>"`,
 the same send with `--to operator` when the return handle resolves to no live unit, and never the
 harness's own messaging tool, which cannot reach cyberlegion handles.
 
@@ -103,6 +107,14 @@ harness's own messaging tool, which cannot reach cyberlegion handles.
   only after two failures of the same brief, counted from the brief's thread, since a tick keeps no
   memory; a rejected model is never retried; judging and measuring work never moves. The return packet
   names the model that ran for each pod, and every escalation or refusal.
+- **Every brief names the worker contract on its first line**, as the in-session Operator's do: exactly
+  `Read <absolute path of worker.md> before anything else.`, where `worker.md` is the file in the
+  `references` folder of this plugin's `pod` skill, its path resolved on this machine. Read the contract's version
+  line (the line that starts `Contract:`) before the spawn. **A report that does not quote that line
+  exactly is rejected:** the pod skipped the contract, so hold the mission (no merge, no retire, pod left
+  running), reply on its thread with `cyberlegion mail send --to <pod handle> --thread <thread id>
+  --subject "rejected: report does not quote the worker contract"` and a body that names the contract's
+  path and asks the pod to read it and report again, and name the rejection in the return packet.
 - **Every brief has the five parts of
   [0011](https://cyber-uni.github.io/decisions/0011-goals-and-done-checks-are-settled/), and no how:**
   the goal; a done check that passes or fails; the proof to bring back (the pull request URL, a file
