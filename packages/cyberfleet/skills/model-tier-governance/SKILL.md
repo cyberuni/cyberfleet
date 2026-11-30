@@ -7,33 +7,35 @@ user-invocable: false
 # Model Tier Governance
 
 The one place cyberfleet maps a mission's model tier to the model a pod runs on, and the rules for
-moving that model after a failure. It follows cyber-civitas decision
+moving that model after a failure. It follows civitas decision
 [0013](https://cyber-uni.github.io/decisions/0013-model-choice-and-escalation/): model choice has one
 source, failures are loud, producing work moves up one step only after two failures of the same
 brief, a rejected model is never retried, and judging and measuring work never escalates.
 
-**Input:** the mission's `modelTier` (from `mission-graph ready`, or the tier the Council gave the
-order), the brief's failure record on its thread, and the spawn's result.
+**Input:** the mission's `model-tier` (the tier the Council gave the order, or the tier the
+mission's own record carries), the brief's failure record on its thread, and the spawn's result.
 
 ## 1. Pick the model from the table
 
 Read the tier and pass this row's `--model` and `--effort` to `cyberlegion unit spawn`. The flag wins
 over any agent definition and the harness default, so the table is the one source.
 
-| `modelTier` | `--model` | `--effort` | One step up |
+| `model-tier` | `--model` | `--effort` | One step up |
 | --- | --- | --- | --- |
-| `light` | `haiku` | `low` | `standard` |
-| `standard` | `sonnet` | `medium` | `deep` |
-| `deep` | `opus` | `high` | none |
-| `unspecified` | `sonnet` | `medium` | `deep` |
+| `top` | `opus` | `high` | none |
+| `mid` | `sonnet` | `medium` | `top` |
+| `low` | `haiku` | `low` | `mid` |
+| `unspecified` | `sonnet` | `medium` | `top` |
 
-- `unspecified` is the mission-graph default for a mission nobody tiered. It runs as `standard`.
+- `unspecified` is the tier of a mission nobody tiered. It runs as `mid`.
 - A tier written as a model name (`haiku`, `sonnet`, `opus`) runs as the row whose `--model` it
   names.
 - An **unknown tier** is any other value. Never guess a row for it: do not spawn that mission. Hold it
   and raise a decision-request that names the mission and its tier.
-- The model names are aliases that every supported harness resolves. Change a row here and nowhere
-  else; no brief, agent file, or skill repeats a row.
+- The model names are Claude Code's model aliases, and the table holds for a Claude Code spawn only.
+  A spawn on another harness passes no `--model` or `--effort` from this table: it runs on that
+  harness's default, and the report says so. Change a row here and nowhere else; no brief, agent
+  file, or skill repeats a row.
 
 ## 2. Escalate producing work after two failures
 
@@ -44,7 +46,7 @@ effort that ran, and count from the thread, never from memory.
 - After **two failures of the same brief** on one row, spawn the next run one step up, as the table's
   last column says. One failure moves nothing; spawn the same row again.
 - A changed brief is a new brief, and its count starts at zero.
-- At `deep` there is no step up. After two failures there, hold the mission and raise a
+- At `top` there is no step up. After two failures there, hold the mission and raise a
   decision-request that names the brief, both failures, and the models that ran.
 - A model that failed a brief twice is never requested again for that brief, even when a later run
   would step down.
@@ -75,7 +77,7 @@ each pod, and each escalation or refusal.
 - **C1.** Every spawn passed the `--model` and `--effort` of the table row for its tier, and an unknown
   tier spawned nothing and raised a decision-request.
 - **C2.** A run moved up one step only after two recorded failures of the same brief, and never past
-  `deep`.
+  `top`.
 - **C3.** No refused model was requested again for the same brief, and the refusal reached the Council.
 - **C4.** No judging or measuring run moved to another model after a fail verdict.
 - **C5.** Each report names the model that ran.

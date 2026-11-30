@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-// `ready` emits each mission's `modelTier`, and no spawn used it: every pod ran on the harness
-// default. cyber-civitas decision 0013 gives model choice one source (one role table), escalates
+// A mission's model tier was never used by a spawn: every pod ran on the harness
+// default. civitas decision 0013 gives model choice one source (one role table), escalates
 // producing work one step only after two failures of the same brief, never retries a rejected
 // model, and has the report name the model that ran. Decision 0011 gives every brief five parts
 // and every result a summary plus a pointer. These checks pin both rules in the places that write
@@ -22,10 +22,20 @@ describe('model-tier-governance: the one tier table', () => {
 	const raw = readFileSync(fileURLToPath(new URL('skills/model-tier-governance/SKILL.md', PLUGIN_ROOT)), 'utf8')
 
 	it('maps each tier to the --model and --effort the spawn passes, and the step above it', () => {
-		expect(raw).toMatch(/\| `modelTier` \| `--model` \| `--effort` \| One step up \|/)
-		for (const tier of ['light', 'standard', 'deep', 'unspecified']) {
+		expect(raw).toMatch(/\| `model-tier` \| `--model` \| `--effort` \| One step up \|/)
+		for (const tier of ['top', 'mid', 'low', 'unspecified']) {
 			expect(raw).toMatch(new RegExp(`^\\| \`${tier}\``, 'm'))
 		}
+	})
+
+	it('runs unspecified as mid', () => {
+		expect(raw).toMatch(/^\| `unspecified` \| `sonnet` \| `medium` \| `top` \|/m)
+		expect(governance).toMatch(/`unspecified` .*runs as `mid`/)
+	})
+
+	it('claims its model names only for Claude Code', () => {
+		expect(governance).toMatch(/Claude Code/)
+		expect(governance).not.toMatch(/every supported harness/)
 	})
 
 	it('holds an unknown tier rather than guessing a model', () => {
@@ -58,8 +68,8 @@ describe('model-tier-governance: the one tier table', () => {
 	it('is the only file that carries the table', () => {
 		const operatorRaw = readFileSync(fileURLToPath(new URL('skills/operator/SKILL.md', PLUGIN_ROOT)), 'utf8')
 		const headlessRaw = readFileSync(fileURLToPath(new URL('agents/headless-operator.md', PLUGIN_ROOT)), 'utf8')
-		expect(operatorRaw).not.toMatch(/\| `modelTier` \|/)
-		expect(headlessRaw).not.toMatch(/\| `modelTier` \|/)
+		expect(operatorRaw).not.toMatch(/\| `model-tier` \|/)
+		expect(headlessRaw).not.toMatch(/\| `model-tier` \|/)
 		expect(TABLE_ROW.test(raw)).toBe(true)
 	})
 })

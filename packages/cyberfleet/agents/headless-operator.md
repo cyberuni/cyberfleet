@@ -32,7 +32,7 @@ ready = mission-graph ready --format json      # ranked frontier over the F3 orp
 while capacity K and ready:
   m = pick(ready)                              # highest rank the loop has capacity to run
   mission-graph append node/edge ... (claim)   # SINGLE WRITER: status=in-progress, before spawn
-  row = model-tier-governance(m.modelTier)     # the one tier table; an unknown tier holds m
+  row = model-tier-governance(m's model-tier)  # the one tier table; an unknown tier holds m
   cyberlegion unit spawn <ship> --model <model> --effort <effort>   # AFK -> autonomous; HITL -> human channel
 on mission-done(m):                            # m reports through its existing HANDOFF relay
   if the summons carries no Council words authorizing this tick's merges:
@@ -97,7 +97,8 @@ the same send with `--to operator` when the return handle resolves to no live un
 harness's own messaging tool, which cannot reach cyberlegion handles.
 
 - **The model comes from one table.** Before each spawn, load **`model-tier-governance`** by name and
-  pass the `--model <model> --effort <effort>` of its row for the mission's `modelTier`. An unknown
+  pass the `--model <model> --effort <effort>` of its row for the mission's `model-tier` (read from
+  the `modelTier` field `ready` emits). An unknown
   tier spawns nothing: hold the mission and batch a decision-request. Producing work moves up one step
   only after two failures of the same brief, counted from the brief's thread, since a tick keeps no
   memory; a rejected model is never retried; judging and measuring work never moves. The return packet

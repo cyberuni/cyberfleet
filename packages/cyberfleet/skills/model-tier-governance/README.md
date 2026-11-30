@@ -1,6 +1,6 @@
 # model-tier-governance
 
-Picks the model a spawned pod runs on, from one table keyed by the mission's `modelTier`, and decides
+Picks the model a spawned pod runs on, from one table keyed by the mission's `model-tier`, and decides
 when that model may change after a failure. The Operator persona and the `headless-operator` agent
 load it by name at every spawn. It returns the `--model` and `--effort` to pass to
 `cyberlegion unit spawn`, or a hold with a decision-request. It does not write the brief; the brief's
@@ -13,8 +13,9 @@ shape is in the operator skill.
 
 ## What it does
 
-- **Table** — one row per tier: `light`, `standard`, `deep`, and the mission-graph default
-  `unspecified`. An unknown tier is held, never guessed.
+- **Table** — one row per tier: `top`, `mid`, `low`, and `unspecified`, which runs as `mid`. The
+  model names are Claude Code's; another harness runs on its own default. An unknown tier is held,
+  never guessed.
 - **Escalation** — producing work moves one step up only after two failures of the same brief.
 - **Refusal** — a refused model is never retried for that brief; the mission is held and the refusal
   reported.
@@ -28,7 +29,6 @@ It does not rank or claim missions, write briefs, or merge. Those are the operat
 
 ## Research
 
-The rules come from cyber-civitas decision
+The rules come from civitas decision
 [0013](https://cyber-uni.github.io/decisions/0013-model-choice-and-escalation/), which records the
-pstack research behind them. The mission-graph engine (sdd plugin) emits `modelTier` as a free string
-that defaults to `unspecified`; it defines no tier vocabulary, so this skill sets one.
+pstack research behind them. No tier vocabulary existed for it, so this skill sets one.
