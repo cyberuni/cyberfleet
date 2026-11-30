@@ -19,6 +19,8 @@ CLI orchestration (read `ready`, rank, claim, shell out to `unit spawn`, merge, 
 not deep reasoning. The heavy reasoning happens **inside** whichever mission it dispatches (a Pod
 running its own SDD mission loop), never in the Operator itself. Dispatch judgment does not need a
 frontier-tier model; escalate the model only on the dispatched mission's own brief, never on the loop.
+The model each dispatched pod runs on is not chosen here: it comes from `model-tier-governance`'s table
+(see the spawn boundary below).
 
 ## The lifecycle loop — one tick, then exit
 
@@ -30,7 +32,8 @@ ready = mission-graph ready --format json      # ranked frontier over the F3 orp
 while capacity K and ready:
   m = pick(ready)                              # highest rank the loop has capacity to run
   mission-graph append node/edge ... (claim)   # SINGLE WRITER: status=in-progress, before spawn
-  cyberlegion unit spawn <ship>                # AFK -> autonomous ship; HITL -> human channel
+  row = model-tier-governance(m's model-tier)  # the one tier table; an unknown tier holds m
+  cyberlegion unit spawn <ship> --model <model> --effort <effort>   # AFK -> autonomous; HITL -> human channel
 on mission-done(m):                            # m reports through its existing HANDOFF relay
   if the summons carries no Council words authorizing this tick's merges:
     hold m: no merge, no retire, pod left running; batch a decision-request naming the merge
@@ -48,7 +51,8 @@ on mission-done(m):                            # m reports through its existing 
 
 - **Ready is a pull query, not a service.** Read the frontier with the mission-graph engine's `ready`
   verb (`node <mission-graph-skill>/scripts/mission-graph.mjs ready --format json`); it emits each
-  mission's `id, node, operation, blast, hitlOrAfk, modelTier, briefPointer, rank`. Do not re-derive
+  mission's `id, node, operation, blast, hitlOrAfk, modelTier, briefPointer, whyReady`, already in rank
+  order. Do not re-derive
   the frontier by hand — the engine owns `fold`/`ready`.
 - **Single writer.** The Operator is the sole graph writer. Claims and retirements are `mission-graph
   append` calls made by this loop; **dispatched missions only report** (through the existing handoff
@@ -88,9 +92,28 @@ pane. Dispatch is `cyberlegion unit spawn` with a brief
 that stands on its own (the new Pod starts cold and reads it through its own SessionStart hook) and
 `--at workspace` so each ship opens in its own workspace. The brief names its thread id and spells out
 the exact reply command, as the in-session Operator's does: `cyberlegion mail send --to <return handle>
---thread <thread id> --subject "<done|blocked>: <work item>" --body "<pull request URL, CI state, anything held>"`,
+--thread <thread id> --subject "<done|blocked>: <work item>" --body "<pull request URL, CI state, model that ran, anything held>"`,
 the same send with `--to operator` when the return handle resolves to no live unit, and never the
 harness's own messaging tool, which cannot reach cyberlegion handles.
+
+- **The model comes from one table.** Before each spawn, load **`model-tier-governance`** by name and
+  pass the `--model <model> --effort <effort>` of its row for the mission's `model-tier` (read from
+  the `modelTier` field `ready` emits). An unknown
+  tier spawns nothing: hold the mission and batch a decision-request. Producing work moves up one step
+  only after two failures of the same brief, counted from the brief's thread, since a tick keeps no
+  memory; a rejected model is never retried; judging and measuring work never moves. The return packet
+  names the model that ran for each pod, and every escalation or refusal.
+- **Every brief has the five parts of
+  [0011](https://cyber-uni.github.io/decisions/0011-goals-and-done-checks-are-settled/), and no how:**
+  the goal; a done check that passes or fails; the proof to bring back (the pull request URL, a file
+  and line, the CI state); what is known; and the constraints, among them the watch the in-session
+  Operator's briefs set. Build them from the mission's `briefPointer`. Only the goal and the done check
+  are settled: a cause or a method the brief source states goes under what is known, as hypotheses for
+  the pod to test and report on, never as steps.
+- **The result comes back as a summary plus a pointer, not raw output:** a few lines on what was done
+  and found, each hypothesis confirmed or overturned, and the model that ran, with the pull request URL
+  or file path that holds the rest. The return packet carries the same: summaries and pointers, never
+  a pod's diff, log, or file contents.
 
 ## Report and ask via the relay
 
