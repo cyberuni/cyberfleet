@@ -99,9 +99,23 @@ order** (per dispatch), and call only its head.
    cyberlegion mail send --to <pod-handle> --thread <brief-thread> --body "your turn: <pr> merged, trunk moved. Rebase, adapt, re-verify, push, report again."
    ```
 
-   The rebased pull request is **a new candidate**: gate it from scratch on its new report (§2, and
-   the clean bar the dispatcher's authority rule sets). A green result from before the rebase never
-   carries over. Merge it, then call the next. The head of a queue that trunk has not moved under
+   The rebased pull request is **a new candidate** for CI: run the §2 gate again on its merged result,
+   always. A green result from before the rebase never carries over. Whether its review carries over
+   turns on its git patch-id, the change's identity
+   ([0012](https://cyber-uni.github.io/decisions/0012-verdict-carries-identity/)). Compare the
+   patch-id of the head the review stood on with the pushed head's, both against the new trunk:
+
+   ```bash
+   git diff <trunk>...<old-head> | git patch-id --stable
+   git diff <trunk>...<new-head> | git patch-id --stable
+   ```
+
+   - **Equal → a pure rebase.** The review on the old head still covers the change; only CI runs
+     again.
+   - **Different → the pod adapted the change.** Gate it from scratch, reviews included, on the clean
+     bar the dispatcher's authority rule sets.
+
+   Merge it, then call the next. The head of a queue that trunk has not moved under
    since its last green needs no call: gate it as it stands.
 4. **A pod that is not ready when called drops back.** When the called pod is still working or is
    blocked, it drops back in the queue behind the next ready pod, and that pod is called instead. The
