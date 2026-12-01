@@ -163,7 +163,8 @@ connected wherever the Council invokes it, including inside a project an agent i
     review threads and Council decisions.
   - **After each merge, call only the next pod** to rebase, adapt, re-verify, push and report again;
     send nothing to the pod whose work merged or to the pods still holding. A rebased pull request is
-    gated again from scratch; never merge it on the green it had before the rebase. Merge it, then call
+    gated again from scratch for CI; never merge it on the green it had before the rebase. Its
+    review carries over only when its patch-id is unchanged (§5). Merge it, then call
     the next.
   - **A pod not ready when called** (still working, or blocked) drops back, and the next ready pod
     whose producers have all merged is called instead.
