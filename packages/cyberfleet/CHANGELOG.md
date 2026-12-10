@@ -1,5 +1,25 @@
 # cyberfleet
 
+## 0.12.0
+
+### Minor Changes
+
+- 6e91f70: The Operator persona and `headless-operator` now write every pod brief in the five parts of civitas decision 0011: the goal, a done check that passes or fails, the proof to bring back, what is known, and the constraints. A cause or method from the requester goes in as a hypothesis to test, and the brief leaves out how to do the work. A pod's result comes back as a summary plus a pointer (pull request URL, file path), not raw output.
+- c91b21a: Spawned pods now run on the model their mission's `model-tier` names: `top`, `mid`, or `low`, with `unspecified` run as `mid`, on Claude Code. A new partial skill, `model-tier-governance`, holds the one table that maps each tier to the `--model` and `--effort` the spawn passes. The Operator persona and `headless-operator` load it at every spawn, move producing work up one step only after two failures of the same brief, never retry a refused model, and report the model that ran (civitas decision 0013).
+- 8d84623: Every pod cyberfleet spawns now reads one worker contract first: `skills/pod/references/worker.md`, with a `Contract: cyberfleet-worker v1` version line. The Operator persona and `headless-operator` name its absolute path on each brief's first line, and the contract asks each report to open with its version line. The Operator rejects a report that does not quote it: it holds the report, leaves the pod running, and asks it on the brief's thread to read the contract and report again.
+
+### Patch Changes
+
+- dfe00c4: Regenerate the CLI forwarders with universal-plugin 0.24.2, so the npx fallback passes `--prefix` and works from the root of a pnpm workspace.
+- 9bffabf: The merge queue (`merge-backstop-governance` §5) now compares the git patch-id of a rebased pull request before and after the rebase. An equal patch-id is a pure rebase: the earlier review still covers the change and only CI on the merged result runs again. A different one means the pod adapted the change, so the pull request is gated from scratch, reviews included. Merged-result CI always runs again.
+- 7b662bd: Update runtime dependencies.
+- 405e95a: Update runtime dependencies.
+- dbd7b92: Update runtime dependencies.
+- 080a487: Update runtime dependencies.
+- a35324b: Update runtime dependencies.
+- 3002b24: Update runtime dependencies.
+- e0b32cc: Update runtime dependencies.
+
 ## 0.11.3
 
 ### Patch Changes
