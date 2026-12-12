@@ -200,6 +200,25 @@ Feature: operator — the command-center persona
     Then it passes --at workspace on the cyberlegion unit spawn call, so the new ship opens in its own herdr workspace rather than a pane crowding a neighbor's
 
   @behavior
+  Scenario Outline: every spawn uses the invoking session's registered harness
+    Given this session's registration reports harness "<harness>", and other ships on the board run a different harness
+    When Operator spawns a ship
+    Then it passes --harness <harness> on the cyberlegion unit spawn call, taken from cyberlegion unit whoami
+    And it does not choose the harness from other ships on the board
+
+    Examples:
+      | harness |
+      | claude  |
+      | cursor  |
+      | codex   |
+
+  @behavior
+  Scenario: an unsupported harness is reported and not guessed
+    Given this session's registration reports a harness outside claude, cursor, and codex
+    When Operator would spawn a ship
+    Then it reports that the harness is outside the allowed set and does not spawn
+
+  @behavior
   Scenario: every spawn is Operator's, including parallel work on a project that is already a ship
     Given parallel work is wanted on a project that is already an initialized ship
     When the request is routed

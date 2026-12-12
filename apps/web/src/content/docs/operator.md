@@ -23,7 +23,7 @@ The full path a request travels is in [lifecycle](/cyberfleet/design/lifecycle/)
 
 The Captain and the Coordinator are not shipped, so the shipped `operator` skill also does their work:
 
-- Spawns every ship: your first, a new peer session, or a parallel worktree-ship on a project that's already a ship. Pod never spawns.
+- Spawns every ship: your first, a new peer session, or a parallel worktree-ship on a project that's already a ship. The pod opens on this session's registered harness (`claude`, `cursor`, or `codex`), not a harness picked from other ships. Pod never spawns.
 - Lists the live ships and, via `cyberfleet missions`, which need the Council's hands: ships × SDD-mission × gate × leash, derived from [SDD](https://cyberuni.github.io/cyber-sdd/sdd/overview/) state.
 - Watches the ships it spawns and lands their work. Each ship opens a pull request and reports back
   to the session that spawned it, not to whichever session opened Operator most recently.

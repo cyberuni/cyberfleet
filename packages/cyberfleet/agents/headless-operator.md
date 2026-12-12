@@ -33,7 +33,8 @@ while capacity K and ready:
   m = pick(ready)                              # highest rank the loop has capacity to run
   mission-graph append node/edge ... (claim)   # SINGLE WRITER: status=in-progress, before spawn
   row = model-tier-governance(m's model-tier)  # the one tier table; an unknown tier holds m
-  cyberlegion unit spawn <ship> --model <model> --effort <effort>   # AFK -> autonomous; HITL -> human channel
+  harness = this session's whoami harness:     # claude|cursor|codex; never a board-based choice
+  cyberlegion unit spawn <ship> --harness <harness> --model <model> --effort <effort>  # AFK -> autonomous; HITL -> human channel
 on mission-done(m):                            # m reports through its existing HANDOFF relay
   if m's report does not quote the worker contract's version line exactly:
     hold m: no merge, no retire, pod left running; reply on its thread asking it to read the contract
@@ -92,10 +93,13 @@ This loop's per-mission spawns are **inter-mission** dispatch: it picks a *whole
 frontier and spawns a ship to run it. They are the same spawning remit Operator holds in-session —
 all spawning is Operator's, and **Pod never spawns**, so there is no intra-mission fan-out to
 contrast against. Never invoke a rule of the in-ship Pod persona; never type into a dispatched ship's
-pane. Dispatch is `cyberlegion unit spawn` with a brief
-that stands on its own (the new Pod starts cold and reads it through its own SessionStart hook) and
-`--at workspace` so each ship opens in its own workspace. The brief names its thread id and spells out
-the exact reply command, as the in-session Operator's does: `cyberlegion mail send --to <return handle>
+pane. Dispatch is `cyberlegion unit spawn --harness <this session's harness>` with a brief that stands
+on its own (the new Pod starts cold and reads it through its own SessionStart hook) and `--at
+workspace` so each ship opens in its own workspace. The harness is this session's registered harness
+from `cyberlegion unit whoami` (`harness:`), never a guess from other ships on the board — the same
+rule as the in-session Operator. The allowed values are `claude`, `cursor`, and `codex`; if the
+registration reports anything else, say so and do not spawn. The brief names its thread id and spells
+out the exact reply command, as the in-session Operator's does: `cyberlegion mail send --to <return handle>
 --thread <thread id> --subject "<done|blocked>: <work item>" --body "<worker contract version line>; <pull request URL, CI state, model that ran, anything held>"`,
 the same send with `--to operator` when the return handle resolves to no live unit, and never the
 harness's own messaging tool, which cannot reach cyberlegion handles.
