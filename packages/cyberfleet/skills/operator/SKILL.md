@@ -50,15 +50,20 @@ connected wherever the Council invokes it, including inside a project an agent i
   cyberlegion spawns a session in that home and binds it. `--home` and spawn-on-delivery need a
   `cyberlegion` release that supports registering a standing owner with a home. Leave the hub without a standing `operator`.
 - When the Council wants Operator to spawn any ship at all — the fleet's first, a new peer session,
-  or a parallel worktree-ship on a project that is already a ship: `cyberlegion unit spawn --harness
-  <claude|cursor|codex> --handle <name> --model <model> --effort <effort> --task "<self-contained brief>" --at workspace` — the brief
-  must stand on its own since the new Pod starts cold and reads it through its own SessionStart
-  hook, and `--at workspace` opens the ship in its own herdr workspace rather than a pane crowding a
-  neighbor's. The brief's return address is **this session's own registered handle** — the session
-  that holds the order and watches the pod — never its id and never `operator`: the claim on
-  `operator` is the captain's, which never saw this brief. The brief also names the fallback: if
-  that handle resolves to no live unit, report to `operator` instead. Every spawn is Operator's,
-  including parallel work on a project that is already a ship — Pod never spawns.
+  or a parallel worktree-ship on a project that is already a ship: read this session's harness from
+  `cyberlegion unit whoami` (the `harness:` field of its registration — this session already ran
+  `unit register` when it connected), then `cyberlegion unit spawn --harness <that harness>
+  --handle <name> --model <model> --effort <effort> --task "<self-contained brief>" --at workspace`.
+  The allowed values are `claude`, `cursor`, and `codex`. If the registration reports anything else,
+  say so and do not spawn — never guess, and never choose the harness from other ships on the board.
+  The brief must stand on its own since the new Pod starts cold and reads it through its own
+  SessionStart hook, and `--at workspace` opens the ship in its own herdr workspace rather than a
+  pane crowding a neighbor's. The brief's return address is **this session's own registered
+  handle** — the session that holds the order and watches the pod — never its id and never
+  `operator`: the claim on `operator` is the captain's, which never saw this brief. The brief also
+  names the fallback: if that handle resolves to no live unit, report to `operator` instead. Every
+  spawn is Operator's, including parallel work on a project that is already a ship — Pod never
+  spawns.
 - **The model comes from one table.** Before each spawn, load **`model-tier-governance`** and pass the
   `--model <model> --effort <effort>` of its row for the mission's tier (the tier the Council gave the
   order; `unspecified` when it gave none). Never pick a model here or in a brief. Producing work moves
@@ -221,11 +226,11 @@ realizes this same command-center dispatch, with Operator's remit widened from s
 the full **lifecycle loop** — pull the ranked `ready` frontier from the SDD mission-graph engine, claim
 the top missions on the graph as the single writer, `cyberlegion unit spawn` a ship per mission (AFK →
 autonomous, HITL → human channel, capped at capacity K), and on each completion merge in Operation
-order, tear down the pod that ran it with `cyberlegion unit close <id>` (one pod, spawn's inverse —
-not the fleet-wide `unit prune` sweep), append the retirement, and re-derive `ready`. Dispatched missions only
-*report*; the loop is summoned, ticks, and exits. Its per-mission spawns are the same spawning
-remit Operator holds in-session — Pod never spawns, and no rule of the in-ship Pod persona is
-invoked.
+  order, tear down the pod that ran it with `cyberlegion unit close <id>` (one pod, spawn's inverse —
+  not the fleet-wide `unit prune` sweep), append the retirement, and re-derive `ready`. Dispatched missions only
+  *report*; the loop is summoned, ticks, and exits. Its per-mission spawns are the same spawning
+  remit Operator holds in-session — including the harness of the session running the loop, never a
+  board-based choice — Pod never spawns, and no rule of the in-ship Pod persona is invoked.
 
 ## Output
 
