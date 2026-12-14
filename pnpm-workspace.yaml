@@ -21,7 +21,11 @@ minimumReleaseAgeStrict: true
 minimumReleaseAgeExclude:
   # Renovate security update: astro@7.2.8
   - astro@7.2.8
-  # min-release-age: exempt cyberlegion@2.2.0 until 2026-11-24T06:00:00Z
-  - 'cyberlegion@2.2.0'
-  # min-release-age: exempt universal-plugin@0.24.2 until 2026-12-05T06:00:00Z
-  - 'universal-plugin@0.24.2'
+  # min-release-age: exempt cyber-mux@0.13.1 until 2026-12-15T04:00:00Z
+  - 'cyber-mux@0.13.1'
+  # min-release-age: exempt cyberlegion@2.3.0 until 2026-12-15T07:00:00Z
+  - 'cyberlegion@2.3.0'
+  # min-release-age: exempt cyber-agentkit@2.27.0 until 2026-12-15T03:00:00Z
+  - 'cyber-agentkit@2.27.0'
+  # min-release-age: exempt cyber-mux@0.13.0 until 2026-12-15T04:00:00Z
+  - 'cyber-mux@0.13.0'

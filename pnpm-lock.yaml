@@ -241,11 +241,11 @@ importers:
         specifier: ^15.0.0
         version: 15.0.0
       cyber-mux:
-        specifier: ^0.12.0
-        version: 0.12.0
+        specifier: ^0.13.1
+        version: 0.13.1
       cyberlegion:
-        specifier: ^2.2.0
-        version: 2.2.0
+        specifier: ^2.3.0
+        version: 2.3.0
       tsdown:
         specifier: ^0.23.0
         version: 0.23.0(oxc-resolver@11.24.2)(tsx@4.23.13)(typescript@7.0.2)
@@ -2531,18 +2531,18 @@ packages:
     resolution: {integrity: sha512-0LrrStPOdJj+SPCCrGhzryycLjwcgUSHBtxNA8aIDxf0GLsRh1cKYhB00Gd1lDOS4yGH69+SNn13+TWbVHETFQ==}
     engines: {node: ^10 || ^12.20.0 || ^14.13.0 || >=15.0.0, npm: '>=7.0.0'}
 
-  cyber-agentkit@2.1.0:
-    resolution: {integrity: sha512-PMNXDxGX2cYbJ5xr27yy7//4hSUWYiknDn/OoUwWc7BKRIPQUFaBvpFu1zUkaJLiFgtN8/HtBYjpGn9KPF5MWQ==}
-    engines: {node: '>=22'}
+  cyber-agentkit@2.27.0:
+    resolution: {integrity: sha512-YdSr4lkMvQIiWywD+P8hqYDaJAnGJ/zlk3J68XEHQnwRYAInqIPiz3h4/DxoYm+wlJJ0fkisw5JmRdR5xdwkPw==}
+    engines: {node: ^22.12 || >=24}
     hasBin: true
     peerDependencies:
-      clibuilder: ^12.0.0
+      clibuilder: ^12.2.0
     peerDependenciesMeta:
       clibuilder:
         optional: true
 
-  cyber-mux@0.12.0:
-    resolution: {integrity: sha512-sEStYZyDsPE3sEFWvYK0FnXcE5P79pPoNQOt+EMxiOsEPm/ERg8MdFKjxZYDNNePWqhVNmjaDV7hCzWdwsCL2Q==}
+  cyber-mux@0.13.0:
+    resolution: {integrity: sha512-rN2f6S/vd2luI3kt7JgUfSzKaV/Yf/7JdH/GanfJ/QlcHhK8gtekSrPf8zIHgRojHNfmlMCpoH7eLRRlVroh6g==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -2551,8 +2551,18 @@ packages:
       clibuilder:
         optional: true
 
-  cyberlegion@2.2.0:
-    resolution: {integrity: sha512-DxiIxhU3PnVjCnidTXeHeL+RBTAX2j4hb6nz2+wFo4y7jgL1ohuf7DYI1kfbL0EcJO56BbALQR1AMVCTM0RhLw==}
+  cyber-mux@0.13.1:
+    resolution: {integrity: sha512-xOmFGSuMGkIhlfaC+JSsdxv0wJR6E6u8xDOpO3pFq+Aex7y9rEGs8T0V3tah+vyZRuIq6vLe8MDB7cj8LDlQAg==}
+    engines: {node: ^22.12 || >=24}
+    hasBin: true
+    peerDependencies:
+      clibuilder: ^12.2.0
+    peerDependenciesMeta:
+      clibuilder:
+        optional: true
+
+  cyberlegion@2.3.0:
+    resolution: {integrity: sha512-RJSRL0XIw72Viz9aAgTjR6U85oYzh3b/vDHAVeWp2dymouulB4HFMsMeMDCDlDS9+VQ2caoQHEq5UlCGCMB0Yw==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -5895,16 +5905,20 @@ snapshots:
     dependencies:
       css-tree: 2.2.1
 
-  cyber-agentkit@2.1.0: {}
+  cyber-agentkit@2.27.0: {}
 
-  cyber-mux@0.12.0:
+  cyber-mux@0.13.0:
     dependencies:
-      cyber-agentkit: 2.1.0
+      cyber-agentkit: 2.27.0
 
-  cyberlegion@2.2.0:
+  cyber-mux@0.13.1:
     dependencies:
-      cyber-agentkit: 2.1.0
-      cyber-mux: 0.12.0
+      cyber-agentkit: 2.27.0
+
+  cyberlegion@2.3.0:
+    dependencies:
+      cyber-agentkit: 2.27.0
+      cyber-mux: 0.13.0
     transitivePeerDependencies:
       - clibuilder
 
