@@ -84,7 +84,7 @@ peer to route to, when a ship is dead enough to prune). All four eval layers car
 - **Spawn on this session's harness** — the pod's `--harness` is this session's registered harness
   from `cyberlegion unit whoami` (the `harness:` field), never a guess from other ships on the board
   (cyberfleet#231). Registered `claude` and `codex` spawn unchanged. Registered `grok`, or `cursor`
-  (deprecated), spawns `grok` when the `grok` CLI is installed (`command -v grok`); a `cursor`
+  (deprecated), spawns `grok` when the `grok` CLI is installed (detected by `cyber-agentkit`, which lists it under `installed`); a `cursor`
   session is told cursor is deprecated, and with the CLI absent it spawns `cursor` while a `grok`
   session does not spawn (cyberfleet#232). If the registration reports anything else, Operator says
   so and does not spawn. The headless loop applies the same

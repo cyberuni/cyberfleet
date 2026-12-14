@@ -202,7 +202,7 @@ Feature: operator — the command-center persona
   @behavior
   Scenario Outline: every spawn uses the invoking session's registered harness
     Given this session's registration reports harness "<registered>", and other ships on the board run a different harness
-    And the grok CLI is "<grok CLI>"
+    And cyber-agentkit reports the grok CLI as "<grok CLI>"
     When Operator spawns a ship
     Then it passes --harness <spawned> on the cyberlegion unit spawn call, mapped from cyberlegion unit whoami
     And it does not choose the harness from other ships on the board
