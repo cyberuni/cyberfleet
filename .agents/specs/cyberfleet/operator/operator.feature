@@ -201,20 +201,38 @@ Feature: operator — the command-center persona
 
   @behavior
   Scenario Outline: every spawn uses the invoking session's registered harness
-    Given this session's registration reports harness "<harness>", and other ships on the board run a different harness
+    Given this session's registration reports harness "<registered>", and other ships on the board run a different harness
+    And the grok CLI is "<grok CLI>"
     When Operator spawns a ship
-    Then it passes --harness <harness> on the cyberlegion unit spawn call, taken from cyberlegion unit whoami
+    Then it passes --harness <spawned> on the cyberlegion unit spawn call, mapped from cyberlegion unit whoami
     And it does not choose the harness from other ships on the board
 
     Examples:
-      | harness |
-      | claude  |
-      | cursor  |
-      | codex   |
+      | registered | grok CLI      | spawned |
+      | claude     | installed     | claude  |
+      | claude     | not installed | claude  |
+      | codex      | installed     | codex   |
+      | codex      | not installed | codex   |
+      | grok       | installed     | grok    |
+      | cursor     | installed     | grok    |
+      | cursor     | not installed | cursor  |
+
+  @behavior
+  Scenario: a cursor session spawned as grok reports that cursor is deprecated
+    Given this session's registration reports harness "cursor", and the grok CLI is installed
+    When Operator spawns a ship
+    Then it passes --harness grok on the cyberlegion unit spawn call
+    And its report says that cursor is deprecated and the pod opened in grok
+
+  @behavior
+  Scenario: a grok session without the grok CLI is reported and not guessed
+    Given this session's registration reports harness "grok", and the grok CLI is not installed
+    When Operator would spawn a ship
+    Then it reports that the grok CLI is missing and does not spawn
 
   @behavior
   Scenario: an unsupported harness is reported and not guessed
-    Given this session's registration reports a harness outside claude, cursor, and codex
+    Given this session's registration reports a harness outside claude, grok, cursor, and codex
     When Operator would spawn a ship
     Then it reports that the harness is outside the allowed set and does not spawn
 

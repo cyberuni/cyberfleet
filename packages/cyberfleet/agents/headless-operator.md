@@ -33,7 +33,7 @@ while capacity K and ready:
   m = pick(ready)                              # highest rank the loop has capacity to run
   mission-graph append node/edge ... (claim)   # SINGLE WRITER: status=in-progress, before spawn
   row = model-tier-governance(m's model-tier)  # the one tier table; an unknown tier holds m
-  harness = this session's whoami harness:     # claude|cursor|codex; never a board-based choice
+  harness = this session's whoami harness:     # claude|codex as is; grok|cursor -> grok if `command -v grok`, else cursor; never a board-based choice
   cyberlegion unit spawn <ship> --harness <harness> --model <model> --effort <effort>  # AFK -> autonomous; HITL -> human channel
 on mission-done(m):                            # m reports through its existing HANDOFF relay
   if m's report does not quote the worker contract's version line exactly:
@@ -101,7 +101,7 @@ pane. Dispatch is `cyberlegion unit spawn --harness <this session's harness>` wi
 on its own (the new Pod starts cold and reads it through its own SessionStart hook) and `--at
 workspace` so each ship opens in its own workspace. The harness is this session's registered harness
 from `cyberlegion unit whoami` (`harness:`), never a guess from other ships on the board — the same
-rule as the in-session Operator. The allowed values are `claude`, `cursor`, and `codex`; if the
+rule as the in-session Operator. `claude` and `codex` spawn as registered; `grok` or `cursor` (deprecated) spawn `grok` when `command -v grok` succeeds, and a `cursor` session otherwise spawns `cursor` (a `grok` session without the CLI does not spawn); if the
 registration reports anything else, say so and do not spawn. The brief names its thread id and spells
 out the exact reply command, as the in-session Operator's does: `cyberlegion mail send --to <return handle>
 --thread <thread id> --subject "<done|blocked>: <work item>" --body "<worker contract version line>; <pull request URL, CI state, model that ran, anything held>"`,
