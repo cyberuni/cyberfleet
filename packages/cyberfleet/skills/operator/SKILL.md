@@ -148,6 +148,11 @@ connected wherever the Council invokes it, including inside a project an agent i
     only the pods of an order whose announcement quoted it; read the file
     again right before this merge. If it is gone or no longer names the repository, the merge is not
     covered: treat it as the next case. Record on the pod's thread the words you merged under.
+  - **Already merged by the pod → close it, merge nothing.** When the report's pull request is
+    already merged (`gh pr view <pr> --json state`) and the pod's worktree has no uncommitted changes
+    (`git -C <worktree> status --porcelain` prints nothing), run `cyberlegion unit close <id>`; a pod
+    that merged its own pull request would otherwise never be torn down and its worktree lease would
+    leak. A dirty worktree holds the pod running and raises a decision-request naming it.
   - **Clean, but no reply yet, a reply that only asks back, or unclear whether the reply reaches this
     pull request → hold it.** Leave
     its pod running, raise a decision-request naming that merge, and merge only once the Council's

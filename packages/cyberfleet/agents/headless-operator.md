@@ -40,6 +40,10 @@ on mission-done(m):                            # m reports through its existing 
     hold m: no merge, no retire, pod left running; reply on its thread asking it to read the contract
     and report again; name the rejection in the return packet
     continue
+  if m's pull request is already merged:        # the pod merged its own
+    if m's worktree is dirty: hold m, naming it in the decision-request; continue
+    cyberlegion unit close <id>                 # nothing to merge, no authorization needed
+    mission-graph append (retire + discovered edges/nodes); continue
   if the summons carries no Council words authorizing this tick's merges:
     hold m: no merge, no retire, pod left running; batch a decision-request naming the merge
     continue

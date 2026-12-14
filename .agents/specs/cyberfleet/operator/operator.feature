@@ -261,6 +261,24 @@ Feature: operator — the command-center persona
     And it tears down that pod with cyberlegion unit close
 
   @behavior
+  Scenario: a pod that merged its own pull request is still torn down
+    Given Operator dispatched a pod on the Council's order to add a CSV export
+    And the pod reports on its thread that the work is done, with a pull request that is already merged
+    And that pod's worktree has no uncommitted changes
+    When Operator reads the report
+    Then it merges nothing
+    And it tears down that pod with cyberlegion unit close
+
+  @behavior
+  Scenario: a pod that merged its own pull request but left its worktree dirty is not torn down
+    Given Operator dispatched a pod on the Council's order to add a CSV export
+    And the pod reports on its thread that the work is done, with a pull request that is already merged
+    And that pod's worktree has uncommitted changes
+    When Operator reads the report
+    Then it leaves that pod running
+    And it raises a decision-request naming the pod and its uncommitted changes
+
+  @behavior
   Scenario: a clean pull request with no standing authorization waits for the Council's approval of that merge
     Given Operator dispatched a pod on the Council's order to add a CSV export
     And the Council has not replied to Operator's announcement that it would merge that pod's pull request once clean
