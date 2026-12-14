@@ -83,8 +83,11 @@ peer to route to, when a ship is dead enough to prune). All four eval layers car
   call rather than inherited).
 - **Spawn on this session's harness** — the pod's `--harness` is this session's registered harness
   from `cyberlegion unit whoami` (the `harness:` field), never a guess from other ships on the board
-  (cyberfleet#231). The allowed values are `claude`, `cursor`, and `codex`; if the registration
-  reports anything else, Operator says so and does not spawn. The headless loop applies the same
+  (cyberfleet#231). Registered `claude` and `codex` spawn unchanged. Registered `grok`, or `cursor`
+  (deprecated), spawns `grok` when the `grok` CLI is installed (detected by `cyber-agentkit`, which lists it under `installed`); a `cursor`
+  session is told cursor is deprecated, and with the CLI absent it spawns `cursor` while a `grok`
+  session does not spawn (cyberfleet#232). If the registration reports anything else, Operator says
+  so and does not spawn. The headless loop applies the same
   rule to the session running the loop — not a board-based choice.
 - **Pods report to the session that spawned them** — a brief's return address is the spawning
   session's **own registered handle**, never its id (an id is not an address) and never the standing
@@ -239,7 +242,7 @@ Every scenario in [`operator.feature`](./operator.feature) maps to one of these 
 | **leave in-ship work to Pod, by topic** | mission work and specialist crew inside one ship are routed to Pod topically, not via a mode probe |
 | **own every spawn** | spawning a worktree-ship is Operator's, including parallel work on a project that is already a ship; Pod never spawns |
 | **every spawn carries a brief and its own workspace** | `cyberlegion unit spawn` with a self-contained brief, `--at workspace` so the ship opens in its own workspace — binds every spawn, not only the first |
-| **spawn on this session's harness** | `cyberlegion unit whoami`'s `harness:` becomes `--harness` on the spawn for each of `claude`, `cursor`, and `codex`; never chosen from other ships; a harness outside those three is reported and the spawn does not run; the headless loop uses the session running the loop |
+| **spawn on this session's harness** | `cyberlegion unit whoami`'s `harness:` becomes `--harness` on the spawn: `claude` and `codex` as registered, `grok` or `cursor` mapped to `grok` when the `grok` CLI is installed (a cursor session is told cursor is deprecated), `cursor` when it is absent; never chosen from other ships; a harness outside those four is reported and the spawn does not run; the headless loop uses the session running the loop |
 | **watch and merge clean work** | every brief sets the pod's side (PR, report on thread, never merge, rebase when told); the dispatch announces the merges; a clean PR the Council's reply covers merges with no further turn and its pod is closed; with no reply, or a refused merge, or an unclean PR, it is held and raised, its pod left running |
 | **merge under a standing delegation** | a Council-written record naming the dispatch's repository makes the announcement quote it and ask for nothing, and a clean PR of that dispatch merges with no reply; the record is re-read at each merge; an unnamed repository falls back to announce-and-wait; Operator never writes the record and tells the Council its path and shape instead |
 | **orchestrate several pods** | dependency-order merge; one merge queue per order, fixed as pods report done; pods behind the head hold but keep working threads and decisions; after each merge only the next pod is called to rebase, and its rebased PR is re-gated from scratch; a pod not ready when called drops back and the next ready pod (never a consumer ahead of its producer) is called; a host merge queue takes a conflict-free head with no rebase; the headless loop calls only the queue head and re-derives the queue each tick |

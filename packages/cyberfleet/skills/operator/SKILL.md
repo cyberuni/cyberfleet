@@ -54,7 +54,7 @@ connected wherever the Council invokes it, including inside a project an agent i
   `cyberlegion unit whoami` (the `harness:` field of its registration — this session already ran
   `unit register` when it connected), then `cyberlegion unit spawn --harness <that harness>
   --handle <name> --model <model> --effort <effort> --task "<self-contained brief>" --at workspace`.
-  The allowed values are `claude`, `cursor`, and `codex`. If the registration reports anything else,
+  Spawn `claude` and `codex` as registered. For `grok` or `cursor` (deprecated), check whether `cyber-agentkit --format json` lists `grok` under `installed`: if it does, pass `--harness grok`, and tell Council when the session was `cursor` that cursor is deprecated; absent, a `cursor` session passes `--harness cursor` and a `grok` session does not spawn — say the grok CLI is missing. If the registration reports anything else,
   say so and do not spawn — never guess, and never choose the harness from other ships on the board.
   The brief must stand on its own since the new Pod starts cold and reads it through its own
   SessionStart hook, and `--at workspace` opens the ship in its own herdr workspace rather than a
