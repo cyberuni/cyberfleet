@@ -241,8 +241,8 @@ importers:
         specifier: ^15.0.0
         version: 15.1.0
       cyber-mux:
-        specifier: ^0.13.1
-        version: 0.13.1
+        specifier: ^0.14.0
+        version: 0.14.0
       cyberlegion:
         specifier: ^2.3.0
         version: 2.3.0
@@ -2252,8 +2252,8 @@ packages:
       clibuilder:
         optional: true
 
-  cyber-mux@0.13.1:
-    resolution: {integrity: sha512-xOmFGSuMGkIhlfaC+JSsdxv0wJR6E6u8xDOpO3pFq+Aex7y9rEGs8T0V3tah+vyZRuIq6vLe8MDB7cj8LDlQAg==}
+  cyber-mux@0.14.0:
+    resolution: {integrity: sha512-qg6y1c2e0eUeUy6vMFeFFLRXUNXQa07WcTjBF6hRSbJBnR/jtynQVYp6DJQR+q4j0htdLAd1Hooyn9yOGtyidg==}
     engines: {node: ^22.12 || >=24}
     hasBin: true
     peerDependencies:
@@ -5410,7 +5410,7 @@ snapshots:
     dependencies:
       cyber-agentkit: 2.27.0
 
-  cyber-mux@0.13.1:
+  cyber-mux@0.14.0:
     dependencies:
       cyber-agentkit: 2.27.0
 
