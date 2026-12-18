@@ -10867,7 +10867,7 @@ function resolvePrimaryRoot(exec) {
 	if (!commonDir) throw new WorktreeGitError("cannot resolve the primary checkout — not inside a git repository");
 	return dirname(commonDir);
 }
-// ../../node_modules/.pnpm/cyberlegion@2.3.0/node_modules/cyberlegion/dist/index.mjs
+// ../../node_modules/.pnpm/cyberlegion@2.4.0/node_modules/cyberlegion/dist/index.mjs
 /**
 * Transitional env-normalization seam (mux.feature: "a pane carrying only the legacy fast-path vars
 * is still honored"). cyber-mux's own fast-path reads `$CYBER_MUX`/`$CYBER_MUX_PANE` — its
@@ -10991,6 +10991,24 @@ const paths = {
 function sanitizePane(pane) {
 	return pane.replace(/[^A-Za-z0-9_-]/g, "_");
 }
+/**
+* The two worktree-library calls a unit's lifetime makes: `unit spawn` acquires a worktree, `unit
+* close` releases it. Gathered here so a test can stand in for them and drive spawn's routing without
+* a real repository behind its faked git.
+*/
+const libraryLeases = {
+	acquire,
+	release
+};
+/** cyberlegion's synchronous `Exec` as the library's asynchronous one, so every git call the library
+* makes goes through the same seam spawn's own calls do. */
+function asyncExec(exec) {
+	return async (cmd, args) => exec(cmd, [...args]);
+}
+/** Paths whose changes do not make a released worktree dirty: the marker spawn stamps is
+* cyberlegion's own file, not the unit's work, and counting it would keep every slot from reuse in a
+* project that does not track it. */
+const LEASE_IGNORE = [WORKTREE_MARKER];
 const realExec = nodeExec$2;
 /** `currentPane`, narrowed to a backend the registry can actually store a locator under. A caller
 * inside a pane-carrying-but-unstorable multiplexer (wezterm/zellij) is simply unpaned here — it can
@@ -11106,26 +11124,38 @@ function herdrSessionAt(exec, server) {
 		return;
 	}
 }
+/** herdr's live panes, from one `herdr pane list`. Empty when herdr gives no list, which says nothing
+* about any pane. */
+function herdrPanes(exec) {
+	const out = exec("herdr", ["pane", "list"]);
+	if (!out) return [];
+	try {
+		const panes = JSON.parse(out)?.result?.panes;
+		if (!Array.isArray(panes)) return [];
+		const listed = [];
+		for (const p of panes) {
+			if (typeof p?.terminal_id !== "string" || typeof p?.pane_id !== "string") continue;
+			const conversation = p.agent_session?.value;
+			listed.push({
+				pane: p.pane_id,
+				terminal: p.terminal_id,
+				...typeof conversation === "string" && conversation ? { conversation } : {},
+				...typeof p.agent_status === "string" ? { agentStatus: p.agent_status } : {}
+			});
+		}
+		return listed;
+	} catch {
+		return [];
+	}
+}
 /** herdr's live panes keyed by terminal id. Empty when herdr gives no list, which says nothing about
 * any pane. */
 function herdrTerminals(exec) {
 	const map = /* @__PURE__ */ new Map();
-	const out = exec("herdr", ["pane", "list"]);
-	if (!out) return map;
-	try {
-		const panes = JSON.parse(out)?.result?.panes;
-		if (!Array.isArray(panes)) return map;
-		for (const p of panes) {
-			if (typeof p?.terminal_id !== "string" || typeof p?.pane_id !== "string") continue;
-			const conversation = p.agent_session?.value;
-			map.set(p.terminal_id, {
-				pane: p.pane_id,
-				...typeof conversation === "string" && conversation ? { conversation } : {}
-			});
-		}
-	} catch {
-		return map;
-	}
+	for (const p of herdrPanes(exec)) map.set(p.terminal, {
+		pane: p.pane,
+		...p.conversation ? { conversation: p.conversation } : {}
+	});
 	return map;
 }
 /**
@@ -11560,7 +11590,7 @@ function reconcile(ctx, opts) {
 		if (!isPrunable(rec)) continue;
 		if (!rec.pane) continue;
 		if (rec.pane.mux !== cur.mux) continue;
-		if (rec.pane.mux === "herdr" && rec.pane.terminal ? terminalGone(ctx, rec, rec.pane.terminal, cache) : !live.has(rec.pane.id)) {
+		if ((rec.pane.mux === "herdr" && rec.pane.terminal ? terminalGone(ctx, rec, rec.pane.terminal, cache) : !live.has(rec.pane.id)) && !opts?.busy?.(rec)) {
 			rec.status = "exited";
 			saveAgent(ctx.store, rec);
 			changed.push(rec);
@@ -11615,12 +11645,12 @@ function terminalGone(ctx, rec, terminal, cache) {
 function prune(ctx, options = {}) {
 	const exec = ctx.exec ?? realExec;
 	const now = ctx.now?.() ?? Date.now();
-	const marked = reconcile(ctx);
+	const marked = reconcile(ctx, options.busy ? { busy: options.busy } : void 0);
 	const lists = /* @__PURE__ */ new Map();
 	const cache = {};
 	for (const rec of listAgents(ctx.store)) {
 		if (!isPrunable(rec)) continue;
-		if (!rec.pane ? now - new Date(rec.lastSeen).getTime() > STALE_MS : rec.pane.mux === "herdr" && rec.pane.terminal ? terminalGone(ctx, rec, rec.pane.terminal, cache) : paneGone(exec, rec.pane, lists)) {
+		if ((!rec.pane ? now - new Date(rec.lastSeen).getTime() > STALE_MS : rec.pane.mux === "herdr" && rec.pane.terminal ? terminalGone(ctx, rec, rec.pane.terminal, cache) : paneGone(exec, rec.pane, lists)) && !options.busy?.(rec)) {
 			rec.status = "exited";
 			saveAgent(ctx.store, rec);
 			marked.push(rec);
@@ -11673,25 +11703,48 @@ function isPrimaryCheckout(worktreeRoot, primaryRoot) {
 * someone else.
 */
 function deleteExited(ctx, landed) {
-	const exec = ctx.exec ?? realExec;
 	const deleted = [];
 	for (const rec of listAgents(ctx.store)) {
 		if (rec.status !== "exited" || isSessionIndependent(rec) || keepsWorktree(ctx.store, rec, landed)) continue;
-		const primaryRoot = rec.worktree?.primaryRoot;
-		if (primaryRoot && existsSync(primaryRoot)) exec("git", [
-			"-C",
-			primaryRoot,
-			"worktree",
-			"prune"
-		]);
-		const pane = rec.pane?.id ?? ctx.store.findPaneByAgentId(rec.id);
-		if (pane && ctx.store.resolvePaneId(pane) === rec.id) ctx.store.removePaneIndex(pane);
-		ctx.store.removeAgent(rec.id);
-		ctx.store.removeAgentData(rec.id);
-		ctx.store.removeMailbox(rec.id);
+		reapExited(ctx, rec);
 		deleted.push(rec);
 	}
 	return deleted;
+}
+/** Delete one exited unit's record, brief, mailbox, and the pane pointer that still names it. */
+function reapExited(ctx, rec) {
+	const exec = ctx.exec ?? realExec;
+	const primaryRoot = rec.worktree?.primaryRoot;
+	if (primaryRoot && existsSync(primaryRoot)) exec("git", [
+		"-C",
+		primaryRoot,
+		"worktree",
+		"prune"
+	]);
+	const pane = rec.pane?.id ?? ctx.store.findPaneByAgentId(rec.id);
+	if (pane && ctx.store.resolvePaneId(pane) === rec.id) ctx.store.removePaneIndex(pane);
+	ctx.store.removeAgent(rec.id);
+	ctx.store.removeAgentData(rec.id);
+	ctx.store.removeMailbox(rec.id);
+}
+/**
+* Probe whether `pid` is alive using `process.kill(pid, 0)` — the POSIX "does this process exist"
+* idiom; it sends no signal, it only tests deliverability. `ESRCH` (no such process) is the only
+* errno that means "definitely dead". Every other errno — `EPERM` above all, common under sandboxes
+* and containers where a genuinely live process can be unsignalable by this one, or any process
+* owned by a different uid — reads as `'unknown'`, never `'dead'`: collapsing `EPERM` into "dead" is
+* exactly the defect this three-state return exists to make structurally impossible to reintroduce
+* at a new call site. Same-pid is trivially `'alive'` (a process checking its own prior identity,
+* e.g. after a crash-and-restart that reused nothing).
+*/
+function probeProcess(pid) {
+	if (pid === process.pid) return "alive";
+	try {
+		process.kill(pid, 0);
+		return "alive";
+	} catch (err) {
+		return err.code === "ESRCH" ? "dead" : "unknown";
+	}
 }
 /**
 * Backend selection via cyber-mux's two-mode mux probe, normalized through the transitional
@@ -11712,24 +11765,6 @@ function selectSessionAdapter(env, exec = realExec) {
 	if (probe.mux === "wezterm" || probe.mux === "zellij") throw new Error(`spawn detected ${probe.mux}, a backend unit/registry cannot store a pane locator under (only tmux and herdr) — refusing before opening anything`);
 	throw new Error("spawn requires a session backend — run inside tmux ($TMUX) or herdr ($HERDR_ENV=1)");
 }
-/**
-* The two worktree-library calls a unit's lifetime makes: `unit spawn` acquires a worktree, `unit
-* close` releases it. Gathered here so a test can stand in for them and drive spawn's routing without
-* a real repository behind its faked git.
-*/
-const libraryLeases = {
-	acquire,
-	release
-};
-/** cyberlegion's synchronous `Exec` as the library's asynchronous one, so every git call the library
-* makes goes through the same seam spawn's own calls do. */
-function asyncExec(exec) {
-	return async (cmd, args) => exec(cmd, [...args]);
-}
-/** Paths whose changes do not make a released worktree dirty: the marker spawn stamps is
-* cyberlegion's own file, not the unit's work, and counting it would keep every slot from reuse in a
-* project that does not track it. */
-const LEASE_IGNORE = [WORKTREE_MARKER];
 /** Snapshot where a sender is running from its record: its pane and its checkout (owned, else
 * shared). `undefined` when there is no record or it locates the sender nowhere. */
 function originOf(rec) {
@@ -11897,20 +11932,18 @@ function isDirty(exec, worktreeRoot) {
 	return !!status && status.split("\n").some((line) => line && line !== `?? .agents/cyberlegion/config.json`);
 }
 /**
-* Which worktrees a unit shares hold work that has landed, as the `landed` judgment `prune` takes.
+* Which worktrees a unit owns or shares hold work that has landed, as the `landed` judgment `prune`
+* and `releaseExitedLeases` take.
 * It is the worktree library's own judgment, the one its `acquire` recycles a worktree by: the
 * checkout is clean and its branch has landed on the default branch. Asked once per repository
-* before prune's synchronous pass, for every shared worktree still on disk. A worktree git cannot
+* before prune's synchronous pass, for every owned or shared worktree still on disk. A worktree git cannot
 * judge (detached, no default branch, a repository git does not know) does not count as landed, so
 * prune keeps the record that points at it.
 */
 async function landedWorktrees(ctx) {
 	const exec = asyncExec(ctx.exec ?? realExec);
 	const roots = /* @__PURE__ */ new Map();
-	for (const rec of listAgents(ctx.store)) {
-		const shared = rec.sharedWorktree;
-		if (shared?.root && existsSync(shared.root)) roots.set(shared.root, shared.primaryRoot);
-	}
+	for (const rec of listAgents(ctx.store)) for (const checkout of [rec.worktree, rec.sharedWorktree]) if (checkout?.root && existsSync(checkout.root)) roots.set(checkout.root, checkout.primaryRoot);
 	const landed = /* @__PURE__ */ new Set();
 	const asked = /* @__PURE__ */ new Set();
 	for (const [root, recorded] of roots) {
@@ -12231,25 +12264,6 @@ var CorruptRecordError = class extends Error {
 		this.name = "CorruptRecordError";
 	}
 };
-/**
-* Probe whether `pid` is alive using `process.kill(pid, 0)` — the POSIX "does this process exist"
-* idiom; it sends no signal, it only tests deliverability. `ESRCH` (no such process) is the only
-* errno that means "definitely dead". Every other errno — `EPERM` above all, common under sandboxes
-* and containers where a genuinely live process can be unsignalable by this one, or any process
-* owned by a different uid — reads as `'unknown'`, never `'dead'`: collapsing `EPERM` into "dead" is
-* exactly the defect this three-state return exists to make structurally impossible to reintroduce
-* at a new call site. Same-pid is trivially `'alive'` (a process checking its own prior identity,
-* e.g. after a crash-and-restart that reused nothing).
-*/
-function probeProcess(pid) {
-	if (pid === process.pid) return "alive";
-	try {
-		process.kill(pid, 0);
-		return "alive";
-	} catch (err) {
-		return err.code === "ESRCH" ? "dead" : "unknown";
-	}
-}
 var LockTimeoutError = class extends Error {
 	name;
 	constructor(name) {

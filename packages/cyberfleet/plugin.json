@@ -22,14 +22,14 @@
 				"skills/crimp/scripts/cyberlegion.mjs": {
 					"forward": "cyberlegion",
 					"package": "cyberlegion",
-					"version": "2.3.0"
+					"version": "2.4.0"
 				},
 				"skills/operator/scripts/cyberlegion.mjs": {
 					"forward": "cyberlegion",
 					"package": "cyberlegion",
-					"version": "2.3.0"
+					"version": "2.4.0"
 				},
-				"skills/pod/scripts/cyberlegion.mjs": { "forward": "cyberlegion", "package": "cyberlegion", "version": "2.3.0" }
+				"skills/pod/scripts/cyberlegion.mjs": { "forward": "cyberlegion", "package": "cyberlegion", "version": "2.4.0" }
 			},
 			"harnesses": {
 				"claude-code": {},
