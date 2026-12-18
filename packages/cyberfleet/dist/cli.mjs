@@ -12779,6 +12779,22 @@ async function awaitReply(ctx, input) {
 		await sleep(POLL_MS$1);
 	}
 }
+// src/activity.ts
+/** The reader over cyberlegion's sources; `env` and `exec` default to the process's own. */
+function activityReader(ctx = {}) {
+	return (units) => {
+		const read = readActivity(ctx, units);
+		return (unit) => activityOf(unit, read);
+	};
+}
+/**
+* Whether a session may still be mid-work, so nothing may close it: `working` (mid-turn) or
+* `blocked` (waiting on a person). `unknown` is not idle either, but it claims nothing, so it does
+* not keep a unit by itself; the unit's own answer and the mechanical evidence still decide.
+*/
+function busy(activity) {
+	return activity === "working" || activity === "blocked";
+}
 // src/project-address.ts
 const KEY_SCHEME = "cyberlegion";
 /** The project address of a checkout: a path in any checkout, a key this returned, or a unique name. */
@@ -12886,7 +12902,7 @@ function retirePod(ctx, act) {
 	});
 }
 /** Every recorded pod — of one project, or of all — with where its ownership stands now. */
-function listPods(ctx, projectRef) {
+function listPods(ctx, projectRef, activity = activityReader(ctx)) {
 	const bindings = readBindings(ctx);
 	const key = projectRef === void 0 || bindings.some((b) => b.project === projectRef) ? projectRef : projectAddressOf(ctx, projectRef).key;
 	const views = /* @__PURE__ */ new Map();
@@ -12898,16 +12914,23 @@ function listPods(ctx, projectRef) {
 		}
 		return views.get(project);
 	};
-	return bindings.filter((b) => key === void 0 || b.project === key).map((b) => {
+	const rows = bindings.filter((b) => key === void 0 || b.project === key).map((b) => {
 		const unit = ctx.store.getAgent(b.pod);
 		return {
-			...b,
-			handle: unit?.handle,
-			branch: unit?.worktree?.branch,
-			live: unit ? isLive(ctx, unit) : false,
-			owner: ownerState(b, viewOf(b.project))
+			binding: b,
+			unit,
+			live: unit ? isLive(ctx, unit) : false
 		};
 	});
+	const activityOf = activity(rows.flatMap((r) => r.live && r.unit ? [r.unit] : []));
+	return rows.map(({ binding: b, unit, live }) => ({
+		...b,
+		handle: unit?.handle,
+		branch: unit?.worktree?.branch,
+		live,
+		...live && unit ? { activity: activityOf(unit) } : {},
+		owner: ownerState(b, viewOf(b.project))
+	}));
 }
 function ownerState(b, view) {
 	if (b.state === "retired") return "retired";
@@ -19934,25 +19957,13 @@ function buildMissionRow(agentsRoot, agent) {
 		hal: inferHal(ledger)
 	};
 }
-/** Derive the mission row set for every ship in the fleet registry. */
-function buildMissions(agentsRoot, agents) {
-	return agents.map((a) => buildMissionRow(agentsRoot, a));
-}
-// src/activity.ts
-/** The reader over cyberlegion's sources; `env` and `exec` default to the process's own. */
-function activityReader(ctx = {}) {
-	return (units) => {
-		const read = readActivity(ctx, units);
-		return (unit) => activityOf(unit, read);
-	};
-}
-/**
-* Whether a session may still be mid-work, so nothing may close it: `working` (mid-turn) or
-* `blocked` (waiting on a person). `unknown` is not idle either, but it claims nothing, so it does
-* not keep a unit by itself; the unit's own answer and the mechanical evidence still decide.
-*/
-function busy(activity) {
-	return activity === "working" || activity === "blocked";
+/** Derive the mission row set for every ship in the fleet registry, reading activity once for all. */
+function buildMissions(agentsRoot, agents, activity = activityReader()) {
+	const activityOf = activity(agents);
+	return agents.map((a) => ({
+		...buildMissionRow(agentsRoot, a),
+		activity: activityOf(a)
+	}));
 }
 // src/sessions/ask.ts
 const ASK_BUDGET_MS = 12e4;
@@ -20833,7 +20844,7 @@ program.name("cyberfleet").description("Fleet layer over cyberlegion — ships, 
 rootOpts(program.command("missions")).description("who needs the Council's hands — ships × mission × gate × leash, derived from SDD state").option("--agents-root <path>", "override the root under which .agents/ is resolved (default: the primary checkout)").action((opts) => {
 	const ctx = ctxOf(opts);
 	touch(ctx);
-	const rows = buildMissions(opts.agentsRoot ?? resolveAgentsRoot(realExec), listAgents(ctx.store).filter((a) => a.status !== "exited"));
+	const rows = buildMissions(opts.agentsRoot ?? resolveAgentsRoot(realExec), listAgents(ctx.store).filter((a) => a.status !== "exited"), activityReader(ctx));
 	emit(formatOf(opts), {
 		toon: toonList("missions", rows, [
 			{
@@ -20847,6 +20858,10 @@ rootOpts(program.command("missions")).description("who needs the Council's hands
 			{
 				key: "status",
 				get: (r) => r.status
+			},
+			{
+				key: "activity",
+				get: (r) => r.activity
 			},
 			{
 				key: "mission",
@@ -20947,6 +20962,10 @@ rootOpts(program.command("pods")).description("list the pods each project's Capt
 			{
 				key: "live",
 				get: (r) => r.live ? "yes" : "no"
+			},
+			{
+				key: "activity",
+				get: (r) => r.activity ?? "-"
 			},
 			{
 				key: "owner",

@@ -19,6 +19,7 @@ import {
 	toonObject,
 	touch,
 } from 'cyberlegion'
+import { activityReader } from './activity.ts'
 import { bindPod, listPods, type PodAct, retirePod, showCaptain } from './captain.ts'
 import { jump, jumpBack, jumpToon } from './jump.ts'
 import { buildMissions, resolveAgentsRoot } from './missions.ts'
@@ -87,7 +88,7 @@ rootOpts(program.command('missions'))
 		touch(ctx)
 		const agentsRoot = opts.agentsRoot ?? resolveAgentsRoot(realExec)
 		const agents = listAgents(ctx.store).filter((a) => a.status !== 'exited')
-		const rows = buildMissions(agentsRoot, agents)
+		const rows = buildMissions(agentsRoot, agents, activityReader(ctx))
 		emit(formatOf(opts), {
 			toon: toonList(
 				'missions',
@@ -96,6 +97,7 @@ rootOpts(program.command('missions'))
 					{ key: 'handle', get: (r) => r.handle },
 					{ key: 'branch', get: (r) => r.branch ?? '-' },
 					{ key: 'status', get: (r) => r.status },
+					{ key: 'activity', get: (r) => r.activity },
 					{
 						key: 'mission',
 						get: (r) => (r.mission ? `${r.mission.status} ${r.mission.completed}/${r.mission.total}` : '-'),
@@ -202,6 +204,7 @@ rootOpts(program.command('pods'))
 					{ key: 'pod', get: (r) => r.handle ?? r.pod },
 					{ key: 'branch', get: (r) => r.branch ?? '-' },
 					{ key: 'live', get: (r) => (r.live ? 'yes' : 'no') },
+					{ key: 'activity', get: (r) => r.activity ?? '-' },
 					{ key: 'owner', get: (r) => r.owner },
 					{ key: 'sortie', get: (r) => r.sortie ?? '-' },
 				],
