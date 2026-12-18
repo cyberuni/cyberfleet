@@ -1,5 +1,11 @@
 # cyberfleet
 
+## 0.12.1
+
+### Patch Changes
+
+- cc228a8: Update runtime dependencies.
+
 ## 0.12.0
 
 ### Minor Changes
