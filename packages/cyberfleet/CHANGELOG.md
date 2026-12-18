@@ -1,5 +1,40 @@
 # cyberfleet
 
+## 0.12.0
+
+### Minor Changes
+
+- 6e91f70: The Operator persona and `headless-operator` now write every pod brief in the five parts of civitas decision 0011: the goal, a done check that passes or fails, the proof to bring back, what is known, and the constraints. A cause or method from the requester goes in as a hypothesis to test, and the brief leaves out how to do the work. A pod's result comes back as a summary plus a pointer (pull request URL, file path), not raw output.
+- 1b86bdb: `cyberfleet missions` and `cyberfleet pods` now show what each ship's or pod's session is doing (`working`, `idle`, `blocked`, `done`, or `unknown`) next to its status or liveness, read from cyberlegion on any multiplexer, or none for a Claude Code session.
+- c91b21a: Spawned pods now run on the model their mission's `model-tier` names: `top`, `mid`, or `low`, with `unspecified` run as `mid`, on Claude Code. A new partial skill, `model-tier-governance`, holds the one table that maps each tier to the `--model` and `--effort` the spawn passes. The Operator persona and `headless-operator` load it at every spawn, move producing work up one step only after two failures of the same brief, never retry a refused model, and report the model that ran (civitas decision 0013).
+- 58aa08c: `cyberfleet sessions` now reads each session's activity from cyberlegion (`working`, `idle`, `blocked`, `done`, or `unknown`) in place of its own herdr read, so the rule that a busy unit is never closed covers every multiplexer, and Claude Code sessions on tmux or with no multiplexer. `sessions plan` records the activity and shows it on each close and ask row. `sessions ask` keeps a working or blocked unit without asking it. `sessions close` refuses a unit that turned busy since the plan. `unknown` is never read as idle.
+- ef493ce: `cyberfleet sessions plan` now reads cyberlegion's read-only stale report (`findStale`). Its `landed-idle` units are listed as candidates beside the verdict the close-sessions rules gave each, and the rules still decide. Its orphan worktrees are listed as "worktrees nothing holds": the ones it marks `remove`, and the rest counted by why they stay. The sweep removes none of them. The close-sessions skill shows both lists to the Council.
+- 8d84623: Every pod cyberfleet spawns now reads one worker contract first: `skills/pod/references/worker.md`, with a `Contract: cyberfleet-worker v1` version line. The Operator persona and `headless-operator` name its absolute path on each brief's first line, and the contract asks each report to open with its version line. The Operator rejects a report that does not quote it: it holds the report, leaves the pod running, and asks it on the brief's thread to read the contract and report again.
+
+### Patch Changes
+
+- 750a8d1: Operator and `headless-operator` now close a pod whose pull request is already merged, such as one that merged its own, once its worktree is clean, so its worktree lease no longer leaks. A dirty worktree holds the pod running and raises a decision-request.
+- 61bd36e: Update `cyberlegion` to 2.4.0, and re-pin the plugin's cyberlegion forwarders and the headless-operator agent to 2.4.0.
+- 79f9850: Update `cyber-mux` to 0.13.1 and `cyberlegion` to 2.3.0, and re-pin the plugin's cyberlegion forwarders and headless-operator agent to 2.3.0.
+- dfe00c4: Regenerate the CLI forwarders with universal-plugin 0.24.2, so the npx fallback passes `--prefix` and works from the root of a pnpm workspace.
+- de2125d: Operator spawns a pod on grok when the `grok` CLI is installed and the invoking session is registered as grok or the deprecated cursor, and on cursor when the CLI is absent; claude and codex are unchanged.
+- 9bffabf: The merge queue (`merge-backstop-governance` §5) now compares the git patch-id of a rebased pull request before and after the rebase. An equal patch-id is a pure rebase: the earlier review still covers the change and only CI on the merged result runs again. A different one means the pod adapted the change, so the pull request is gated from scratch, reviews included. Merged-result CI always runs again.
+- 56ac010: Update runtime dependencies.
+- 7b662bd: Update runtime dependencies.
+- 405e95a: Update runtime dependencies.
+- dbd7b92: Update runtime dependencies.
+- 080a487: Update runtime dependencies.
+- a35324b: Update runtime dependencies.
+- 3002b24: Update runtime dependencies.
+- e0b32cc: Update runtime dependencies.
+- 491367d: Update runtime dependencies.
+- e10f6f0: Update runtime dependencies.
+- b6a682f: Update runtime dependencies.
+- 87d4123: Update runtime dependencies.
+- b3dc29e: Update runtime dependencies.
+- ff9e6a5: Update runtime dependencies.
+- 912d8a1: Operator and `headless-operator` now pass the invoking session's registered harness from `cyberlegion unit whoami` as `--harness` on every spawn. A Cursor order launches a Cursor pod, a Codex order a Codex pod, and a Claude order a Claude pod. The harness is never chosen from other ships on the board. Values outside `claude`, `cursor`, and `codex` are reported and the spawn does not run.
+
 ## 0.11.3
 
 ### Patch Changes
