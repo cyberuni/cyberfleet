@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+	type Activity,
 	type AgentRecord,
 	realExec,
 	resolveService,
@@ -8,6 +9,7 @@ import {
 	type ServiceView,
 	withOwnership,
 } from 'cyberlegion'
+import { activityReader, type ReadActivity } from './activity.ts'
 import { type ProjectAddress, projectAddressOf } from './project-address.ts'
 
 // A project's Captain is cyberlegion's `captain` project service: one authoritative owner per
@@ -154,6 +156,8 @@ export interface PodRow extends PodBinding {
 	branch?: string
 	/** Whether the pod's own session is still there. */
 	live: boolean
+	/** What the live pod's session is doing now (cyberlegion's activity); absent when not live. */
+	activity?: Activity
 	/**
 	 * Read from the role's lease. `current` — a Captain session holds it and is healthy.
 	 * `unavailable` — no Captain now (never started, released, expired, or unhealthy); the next one
@@ -163,7 +167,11 @@ export interface PodRow extends PodBinding {
 }
 
 /** Every recorded pod — of one project, or of all — with where its ownership stands now. */
-export function listPods(ctx: ServiceContext, projectRef?: string): PodRow[] {
+export function listPods(
+	ctx: ServiceContext,
+	projectRef?: string,
+	activity: ReadActivity = activityReader(ctx),
+): PodRow[] {
 	const bindings = readBindings(ctx)
 	// A stored key is matched as it is, so a binding stays listable under its own key even when no
 	// runtime resolves that key any more; anything else is resolved to its project address first.
@@ -182,18 +190,21 @@ export function listPods(ctx: ServiceContext, projectRef?: string): PodRow[] {
 		}
 		return views.get(project)
 	}
-	return bindings
+	const rows = bindings
 		.filter((b) => key === undefined || b.project === key)
 		.map((b) => {
 			const unit = ctx.store.getAgent(b.pod)
-			return {
-				...b,
-				handle: unit?.handle,
-				branch: unit?.worktree?.branch,
-				live: unit ? isLive(ctx, unit) : false,
-				owner: ownerState(b, viewOf(b.project)),
-			}
+			return { binding: b, unit, live: unit ? isLive(ctx, unit) : false }
 		})
+	const activityOf = activity(rows.flatMap((r) => (r.live && r.unit ? [r.unit] : [])))
+	return rows.map(({ binding: b, unit, live }) => ({
+		...b,
+		handle: unit?.handle,
+		branch: unit?.worktree?.branch,
+		live,
+		...(live && unit ? { activity: activityOf(unit) } : {}),
+		owner: ownerState(b, viewOf(b.project)),
+	}))
 }
 
 function ownerState(b: PodBinding, view: ServiceView | undefined): PodRow['owner'] {

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { type AgentRecord, FileStore, type IdContext } from 'cyberlegion'
+import { type Activity, type AgentRecord, FileStore, type IdContext } from 'cyberlegion'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { closeUnits } from './close.ts'
 import { type Plan, realRun, snapshotOf, type UnitPlan } from './plan.ts'
@@ -52,6 +52,9 @@ async function planned(id: string, over: Partial<UnitPlan> = {}, rec: Partial<Ag
 
 const leftover = { leftover: { lines: ['?? scratch'], more: 0 } }
 
+/** Each unit's activity at close time, by id; a unit not listed reads `unknown`. */
+let activities: Map<string, Activity>
+
 function run(units: UnitPlan[], ids: string[], force: string[] = [], askedAt?: string) {
 	const plan: Plan = { version: 1, createdAt: '', caller, units, ...(askedAt ? { askedAt } : {}) }
 	return closeUnits({
@@ -60,6 +63,7 @@ function run(units: UnitPlan[], ids: string[], force: string[] = [], askedAt?: s
 		ids,
 		force,
 		selfId: caller.id,
+		activity: () => (u) => activities.get(u.id) ?? 'unknown',
 		close: async (id) => {
 			closedIds.push(id)
 		},
@@ -70,6 +74,7 @@ beforeEach(() => {
 	work = mkdtempSync(join(tmpdir(), 'cf-close-'))
 	ctx = { store: new FileStore(join(work, 'hub')), env: {} }
 	closedIds = []
+	activities = new Map()
 })
 afterEach(() => rmSync(work, { recursive: true, force: true }))
 
@@ -103,6 +108,21 @@ describe('sessions close: guards', () => {
 		const out2 = await run([done, silent], ['d', 's'], [], 'now')
 		expect(closedIds).toEqual(['d'])
 		expect(out2.refused[0]).toMatchObject({ id: 's', reason: 'live unit did not answer DONE' })
+	})
+
+	it('refuses a unit whose session reads working or blocked now, even after it answered DONE', async () => {
+		activities.set('w', 'working')
+		activities.set('b', 'blocked')
+		activities.set('i', 'idle')
+		const units = await Promise.all(
+			['w', 'b', 'i', 'x'].map((id) => planned(id, { answer: { kind: 'done' } }, { status: 'active' })),
+		)
+		const out = await run(units, ['w', 'b', 'i', 'x'], [], 'now')
+		expect(closedIds).toEqual(['i', 'x'])
+		expect(out.refused).toEqual([
+			{ id: 'w', handle: 'h-w', reason: 'session is working now' },
+			{ id: 'b', handle: 'h-b', reason: 'session is blocked now' },
+		])
 	})
 
 	it('accepts --force only for an ask-group unit with leftover files', async () => {

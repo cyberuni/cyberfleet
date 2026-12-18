@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import fs, { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fs, { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path, { basename, dirname, isAbsolute, join, posix, resolve, sep, win32 } from "node:path";
 import { EventEmitter } from "node:events";
@@ -10397,6 +10397,16 @@ async function probeProcesses(options = {}) {
 	};
 	return classify$1(processes);
 }
+/**
+* The live agent sessions inside a worktree, or `undefined` when the probe could not read this
+* platform's processes.
+*/
+async function occupants(worktreeRoot, options = {}) {
+	const probe = await probeProcesses(options);
+	if (!probe.verified) return void 0;
+	const nested = options.nested && await Promise.all(options.nested.map(normalizeWorktreePath));
+	return probe.occupancy(await normalizeWorktreePath(worktreeRoot), { nested }).occupants;
+}
 function classify$1(processes) {
 	const byPid = new Map(processes.map((info) => [info.pid, info]));
 	const sessionOf = /* @__PURE__ */ new Map();
@@ -10867,7 +10877,7 @@ function resolvePrimaryRoot(exec) {
 	if (!commonDir) throw new WorktreeGitError("cannot resolve the primary checkout — not inside a git repository");
 	return dirname(commonDir);
 }
-// ../../node_modules/.pnpm/cyberlegion@2.3.0/node_modules/cyberlegion/dist/index.mjs
+// ../../node_modules/.pnpm/cyberlegion@2.4.0/node_modules/cyberlegion/dist/index.mjs
 /**
 * Transitional env-normalization seam (mux.feature: "a pane carrying only the legacy fast-path vars
 * is still honored"). cyber-mux's own fast-path reads `$CYBER_MUX`/`$CYBER_MUX_PANE` — its
@@ -10991,6 +11001,29 @@ const paths = {
 function sanitizePane(pane) {
 	return pane.replace(/[^A-Za-z0-9_-]/g, "_");
 }
+/**
+* The two worktree-library calls a unit's lifetime makes: `unit spawn` acquires a worktree, `unit
+* close` releases it. Gathered here so a test can stand in for them and drive spawn's routing without
+* a real repository behind its faked git.
+*/
+const libraryLeases = {
+	acquire,
+	release
+};
+/** cyberlegion's synchronous `Exec` as the library's asynchronous one, so every git call the library
+* makes goes through the same seam spawn's own calls do. */
+function asyncExec(exec) {
+	return async (cmd, args) => exec(cmd, [...args]);
+}
+/** The lease holder recorded in a unit's worktree lock: names the tool and the unit, so a person
+* reading `git worktree list` can tell which unit holds it. */
+function leaseHolder(id) {
+	return `cyberlegion:${id}`;
+}
+/** Paths whose changes do not make a released worktree dirty: the marker spawn stamps is
+* cyberlegion's own file, not the unit's work, and counting it would keep every slot from reuse in a
+* project that does not track it. */
+const LEASE_IGNORE = [WORKTREE_MARKER];
 const realExec = nodeExec$2;
 /** `currentPane`, narrowed to a backend the registry can actually store a locator under. A caller
 * inside a pane-carrying-but-unstorable multiplexer (wezterm/zellij) is simply unpaned here — it can
@@ -11106,26 +11139,38 @@ function herdrSessionAt(exec, server) {
 		return;
 	}
 }
+/** herdr's live panes, from one `herdr pane list`. Empty when herdr gives no list, which says nothing
+* about any pane. */
+function herdrPanes(exec) {
+	const out = exec("herdr", ["pane", "list"]);
+	if (!out) return [];
+	try {
+		const panes = JSON.parse(out)?.result?.panes;
+		if (!Array.isArray(panes)) return [];
+		const listed = [];
+		for (const p of panes) {
+			if (typeof p?.terminal_id !== "string" || typeof p?.pane_id !== "string") continue;
+			const conversation = p.agent_session?.value;
+			listed.push({
+				pane: p.pane_id,
+				terminal: p.terminal_id,
+				...typeof conversation === "string" && conversation ? { conversation } : {},
+				...typeof p.agent_status === "string" ? { agentStatus: p.agent_status } : {}
+			});
+		}
+		return listed;
+	} catch {
+		return [];
+	}
+}
 /** herdr's live panes keyed by terminal id. Empty when herdr gives no list, which says nothing about
 * any pane. */
 function herdrTerminals(exec) {
 	const map = /* @__PURE__ */ new Map();
-	const out = exec("herdr", ["pane", "list"]);
-	if (!out) return map;
-	try {
-		const panes = JSON.parse(out)?.result?.panes;
-		if (!Array.isArray(panes)) return map;
-		for (const p of panes) {
-			if (typeof p?.terminal_id !== "string" || typeof p?.pane_id !== "string") continue;
-			const conversation = p.agent_session?.value;
-			map.set(p.terminal_id, {
-				pane: p.pane_id,
-				...typeof conversation === "string" && conversation ? { conversation } : {}
-			});
-		}
-	} catch {
-		return map;
-	}
+	for (const p of herdrPanes(exec)) map.set(p.terminal, {
+		pane: p.pane,
+		...p.conversation ? { conversation: p.conversation } : {}
+	});
 	return map;
 }
 /**
@@ -11560,7 +11605,7 @@ function reconcile(ctx, opts) {
 		if (!isPrunable(rec)) continue;
 		if (!rec.pane) continue;
 		if (rec.pane.mux !== cur.mux) continue;
-		if (rec.pane.mux === "herdr" && rec.pane.terminal ? terminalGone(ctx, rec, rec.pane.terminal, cache) : !live.has(rec.pane.id)) {
+		if ((rec.pane.mux === "herdr" && rec.pane.terminal ? terminalGone(ctx, rec, rec.pane.terminal, cache) : !live.has(rec.pane.id)) && !opts?.busy?.(rec)) {
 			rec.status = "exited";
 			saveAgent(ctx.store, rec);
 			changed.push(rec);
@@ -11602,6 +11647,23 @@ function terminalGone(ctx, rec, terminal, cache) {
 	return false;
 }
 /**
+* Whether prune would judge this record's session gone, without changing anything: a pane-bound record
+* by its pane (a herdr record by its terminal id, so a moved pane is live), a pane-less one by the
+* staleness timer. Unlike prune, a moved herdr pane is not followed, since following writes the record.
+* Only for a record prune may judge (`isPrunable`); any other reads as not gone.
+*/
+function sessionGone(ctx, rec, probe = {}) {
+	if (!isPrunable(rec)) return false;
+	const exec = ctx.exec ?? realExec;
+	if (!rec.pane) return (ctx.now?.() ?? Date.now()) - new Date(rec.lastSeen).getTime() > STALE_MS;
+	if (rec.pane.mux === "herdr" && rec.pane.terminal) {
+		probe.terminals ??= {};
+		return locateTerminal(exec, rec.pane.terminal, probe.terminals) === "gone";
+	}
+	probe.lists ??= /* @__PURE__ */ new Map();
+	return paneGone(exec, rec.pane, probe.lists);
+}
+/**
 * Mark agents whose session is gone as exited, then delete every exited unit with nothing left to
 * work from. Reconcile-culls against the current mux's live set first, then judges each remaining
 * record (covers the other mux and sessions outside any multiplexer pane): a pane-bound record by its
@@ -11615,12 +11677,12 @@ function terminalGone(ctx, rec, terminal, cache) {
 function prune(ctx, options = {}) {
 	const exec = ctx.exec ?? realExec;
 	const now = ctx.now?.() ?? Date.now();
-	const marked = reconcile(ctx);
+	const marked = reconcile(ctx, options.busy ? { busy: options.busy } : void 0);
 	const lists = /* @__PURE__ */ new Map();
 	const cache = {};
 	for (const rec of listAgents(ctx.store)) {
 		if (!isPrunable(rec)) continue;
-		if (!rec.pane ? now - new Date(rec.lastSeen).getTime() > STALE_MS : rec.pane.mux === "herdr" && rec.pane.terminal ? terminalGone(ctx, rec, rec.pane.terminal, cache) : paneGone(exec, rec.pane, lists)) {
+		if ((!rec.pane ? now - new Date(rec.lastSeen).getTime() > STALE_MS : rec.pane.mux === "herdr" && rec.pane.terminal ? terminalGone(ctx, rec, rec.pane.terminal, cache) : paneGone(exec, rec.pane, lists)) && !options.busy?.(rec)) {
 			rec.status = "exited";
 			saveAgent(ctx.store, rec);
 			marked.push(rec);
@@ -11673,25 +11735,174 @@ function isPrimaryCheckout(worktreeRoot, primaryRoot) {
 * someone else.
 */
 function deleteExited(ctx, landed) {
-	const exec = ctx.exec ?? realExec;
 	const deleted = [];
 	for (const rec of listAgents(ctx.store)) {
 		if (rec.status !== "exited" || isSessionIndependent(rec) || keepsWorktree(ctx.store, rec, landed)) continue;
-		const primaryRoot = rec.worktree?.primaryRoot;
-		if (primaryRoot && existsSync(primaryRoot)) exec("git", [
-			"-C",
-			primaryRoot,
-			"worktree",
-			"prune"
-		]);
-		const pane = rec.pane?.id ?? ctx.store.findPaneByAgentId(rec.id);
-		if (pane && ctx.store.resolvePaneId(pane) === rec.id) ctx.store.removePaneIndex(pane);
-		ctx.store.removeAgent(rec.id);
-		ctx.store.removeAgentData(rec.id);
-		ctx.store.removeMailbox(rec.id);
+		reapExited(ctx, rec);
 		deleted.push(rec);
 	}
 	return deleted;
+}
+/** Delete one exited unit's record, brief, mailbox, and the pane pointer that still names it. */
+function reapExited(ctx, rec) {
+	const exec = ctx.exec ?? realExec;
+	const primaryRoot = rec.worktree?.primaryRoot;
+	if (primaryRoot && existsSync(primaryRoot)) exec("git", [
+		"-C",
+		primaryRoot,
+		"worktree",
+		"prune"
+	]);
+	const pane = rec.pane?.id ?? ctx.store.findPaneByAgentId(rec.id);
+	if (pane && ctx.store.resolvePaneId(pane) === rec.id) ctx.store.removePaneIndex(pane);
+	ctx.store.removeAgent(rec.id);
+	ctx.store.removeAgentData(rec.id);
+	ctx.store.removeMailbox(rec.id);
+}
+/**
+* Probe whether `pid` is alive using `process.kill(pid, 0)` — the POSIX "does this process exist"
+* idiom; it sends no signal, it only tests deliverability. `ESRCH` (no such process) is the only
+* errno that means "definitely dead". Every other errno — `EPERM` above all, common under sandboxes
+* and containers where a genuinely live process can be unsignalable by this one, or any process
+* owned by a different uid — reads as `'unknown'`, never `'dead'`: collapsing `EPERM` into "dead" is
+* exactly the defect this three-state return exists to make structurally impossible to reintroduce
+* at a new call site. Same-pid is trivially `'alive'` (a process checking its own prior identity,
+* e.g. after a crash-and-restart that reused nothing).
+*/
+function probeProcess(pid) {
+	if (pid === process.pid) return "alive";
+	try {
+		process.kill(pid, 0);
+		return "alive";
+	} catch (err) {
+		return err.code === "ESRCH" ? "dead" : "unknown";
+	}
+}
+const ACTIVITIES = /* @__PURE__ */ new Set([
+	"working",
+	"idle",
+	"blocked",
+	"done",
+	"unknown"
+]);
+/** Claude Code's own `status` word for a session, as an activity. */
+const CLAUDE_STATUS = {
+	busy: "working",
+	waiting: "blocked",
+	idle: "idle"
+};
+/**
+* Read every activity source the given units can be answered from:
+*
+* - **Claude Code's session files** (`$CLAUDE_CONFIG_DIR/sessions/<pid>.json`, else
+*   `~/.claude/sessions`): its own `status` (`busy`, `waiting`, `idle`), matched to a unit by the
+*   conversation the unit records. Needs no multiplexer. A file counts only while its process is
+*   the one that wrote it: same pid namespace, the pid alive, and the process start time the file
+*   records equal to the pid's own, since files outlive their sessions and pids are reused.
+* - **herdr's per-pane agent status** (`herdr pane list`), which herdr keeps for every harness it
+*   integrates with, Codex and Cursor included. Matched by the unit's terminal id, so a moved pane
+*   still answers, else by pane id.
+* - **A multiplexer feed through cyber-mux** (`LivePane.agentStatus`), for any other multiplexer a
+*   unit's pane is on. tmux has no feed, so a tmux pane reports nothing.
+*
+* A multiplexer is asked only when one of the units has a pane on it.
+*/
+function readActivity(ctx, units) {
+	const exec = ctx.exec ?? realExec;
+	const env = ctx.env ?? process.env;
+	const muxes = new Set(units.map((u) => u.pane?.mux).filter((m) => m !== void 0));
+	const herdrTerminals = /* @__PURE__ */ new Map();
+	const herdrByPane = /* @__PURE__ */ new Map();
+	if (muxes.has("herdr")) for (const p of herdrPanes(exec)) {
+		const activity = asActivity(p.agentStatus);
+		if (!activity) continue;
+		herdrTerminals.set(p.terminal, activity);
+		herdrByPane.set(p.pane, activity);
+	}
+	const panes = /* @__PURE__ */ new Map();
+	if (muxes.has("tmux")) for (const p of tmuxMuxAdapter$1.listPanes(exec)) {
+		const activity = asActivity(p.agentStatus);
+		if (activity) panes.set(`tmux:${p.id}`, activity);
+	}
+	return {
+		claude: claudeSessions(env),
+		herdrTerminals,
+		herdrPanes: herdrByPane,
+		panes
+	};
+}
+/**
+* One unit's activity. The harness's own word comes first: a Claude Code session file for the unit's
+* conversation. Then the multiplexer's feed for the unit's pane. `unknown` when neither reports it.
+*/
+function activityOf(unit, read) {
+	const own = unit.conversation ? read.claude.get(unit.conversation) : void 0;
+	if (own) return own;
+	const pane = unit.pane;
+	if (!pane) return "unknown";
+	if (pane.mux === "herdr") return (pane.terminal ? read.herdrTerminals.get(pane.terminal) : read.herdrPanes.get(pane.id)) ?? "unknown";
+	return read.panes.get(`${pane.mux}:${pane.id}`) ?? "unknown";
+}
+function asActivity(value) {
+	return value && ACTIVITIES.has(value) ? value : void 0;
+}
+/** The live Claude Code sessions' activity by conversation; the newest status wins a tie. */
+function claudeSessions(env) {
+	const dir = join(env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude"), "sessions");
+	let files;
+	try {
+		files = readdirSync(dir).filter((f) => f.endsWith(".json"));
+	} catch {
+		return /* @__PURE__ */ new Map();
+	}
+	const ns = ownPidNamespace();
+	const newest = /* @__PURE__ */ new Map();
+	for (const file of files) {
+		const s = readJson$1(join(dir, file));
+		if (!s || typeof s.sessionId !== "string" || typeof s.pid !== "number" || typeof s.status !== "string") continue;
+		if (ns && typeof s.pidDomain === "string" && !s.pidDomain.endsWith(ns)) continue;
+		if (!sameProcess(s.pid, s.procStart)) continue;
+		const activity = CLAUDE_STATUS[s.status] ?? "unknown";
+		const at = typeof s.statusUpdatedAt === "number" ? s.statusUpdatedAt : 0;
+		const seen = newest.get(s.sessionId);
+		if (!seen || at > seen.at) newest.set(s.sessionId, {
+			activity,
+			at
+		});
+	}
+	return new Map([...newest].map(([id, { activity }]) => [id, activity]));
+}
+function readJson$1(path) {
+	try {
+		const value = JSON.parse(readFileSync(path, "utf8"));
+		return value && typeof value === "object" ? value : void 0;
+	} catch {
+		return;
+	}
+}
+/** This process's pid namespace (`pid:[<inode>]`), the scope a recorded pid means anything in.
+* Undefined where /proc does not say. */
+function ownPidNamespace() {
+	try {
+		return readlinkSync("/proc/self/ns/pid");
+	} catch {
+		return;
+	}
+}
+/**
+* Whether `pid` is still the process that recorded `procStart`: alive (or unsignalable, which is not
+* proof of death), and, where /proc gives the start time, started when the file says.
+*/
+function sameProcess(pid, procStart) {
+	if (probeProcess(pid) === "dead") return false;
+	if (typeof procStart !== "string" && typeof procStart !== "number") return true;
+	let stat;
+	try {
+		stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+	} catch {
+		return true;
+	}
+	return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] === String(procStart);
 }
 /**
 * Backend selection via cyber-mux's two-mode mux probe, normalized through the transitional
@@ -11712,24 +11923,6 @@ function selectSessionAdapter(env, exec = realExec) {
 	if (probe.mux === "wezterm" || probe.mux === "zellij") throw new Error(`spawn detected ${probe.mux}, a backend unit/registry cannot store a pane locator under (only tmux and herdr) — refusing before opening anything`);
 	throw new Error("spawn requires a session backend — run inside tmux ($TMUX) or herdr ($HERDR_ENV=1)");
 }
-/**
-* The two worktree-library calls a unit's lifetime makes: `unit spawn` acquires a worktree, `unit
-* close` releases it. Gathered here so a test can stand in for them and drive spawn's routing without
-* a real repository behind its faked git.
-*/
-const libraryLeases = {
-	acquire,
-	release
-};
-/** cyberlegion's synchronous `Exec` as the library's asynchronous one, so every git call the library
-* makes goes through the same seam spawn's own calls do. */
-function asyncExec(exec) {
-	return async (cmd, args) => exec(cmd, [...args]);
-}
-/** Paths whose changes do not make a released worktree dirty: the marker spawn stamps is
-* cyberlegion's own file, not the unit's work, and counting it would keep every slot from reuse in a
-* project that does not track it. */
-const LEASE_IGNORE = [WORKTREE_MARKER];
 /** Snapshot where a sender is running from its record: its pane and its checkout (owned, else
 * shared). `undefined` when there is no record or it locates the sender nowhere. */
 function originOf(rec) {
@@ -11897,20 +12090,18 @@ function isDirty(exec, worktreeRoot) {
 	return !!status && status.split("\n").some((line) => line && line !== `?? .agents/cyberlegion/config.json`);
 }
 /**
-* Which worktrees a unit shares hold work that has landed, as the `landed` judgment `prune` takes.
+* Which worktrees a unit owns or shares hold work that has landed, as the `landed` judgment `prune`
+* and `releaseExitedLeases` take.
 * It is the worktree library's own judgment, the one its `acquire` recycles a worktree by: the
 * checkout is clean and its branch has landed on the default branch. Asked once per repository
-* before prune's synchronous pass, for every shared worktree still on disk. A worktree git cannot
+* before prune's synchronous pass, for every owned or shared worktree still on disk. A worktree git cannot
 * judge (detached, no default branch, a repository git does not know) does not count as landed, so
 * prune keeps the record that points at it.
 */
 async function landedWorktrees(ctx) {
 	const exec = asyncExec(ctx.exec ?? realExec);
 	const roots = /* @__PURE__ */ new Map();
-	for (const rec of listAgents(ctx.store)) {
-		const shared = rec.sharedWorktree;
-		if (shared?.root && existsSync(shared.root)) roots.set(shared.root, shared.primaryRoot);
-	}
+	for (const rec of listAgents(ctx.store)) for (const checkout of [rec.worktree, rec.sharedWorktree]) if (checkout?.root && existsSync(checkout.root)) roots.set(checkout.root, checkout.primaryRoot);
 	const landed = /* @__PURE__ */ new Set();
 	const asked = /* @__PURE__ */ new Set();
 	for (const [root, recorded] of roots) {
@@ -12219,6 +12410,303 @@ function withOwnership(ctx, projectRef, name, input, fn) {
 	const project = resolveProject(ctx, projectRef);
 	return ctx.store.withLock(lockName(project.id, name), () => fn(verifyOwnership(ctx, project.id, name, input)));
 }
+const BUSY = /* @__PURE__ */ new Set(["working", "blocked"]);
+/**
+* Find the units and worktrees that hold resources but no longer do work, and say what would clean
+* each up. Read-only: it writes no record, follows no moved pane, and touches no worktree.
+*
+* Nothing that may still be working is ever offered for cleanup: a unit whose activity is `working`
+* or `blocked` is `keep`, and so is a worktree with uncommitted changes, commits no remote has, or a
+* live session inside. A fact that cannot be read keeps what depends on it.
+*/
+async function findStale(ctx, options = {}) {
+	const exec = ctx.exec ?? realExec;
+	const units = listAgents(ctx.store).filter((u) => !isSessionIndependent(u));
+	const activity = readActivity(ctx, units);
+	const pullRequests = options.pullRequests ?? ghPullRequestStates(exec);
+	const occupied = options.occupied ?? libraryOccupied;
+	const repos = await readRepos(ctx, units);
+	const repoOf = (root) => repos.byRoot.get(resolve(root));
+	const unpushed = (root) => commitsOnNoRemote(exec, root);
+	const findings = [];
+	const probe = {};
+	for (const unit of units) {
+		const act = activityOf(unit, activity);
+		const own = unit.worktree;
+		const base = {
+			id: unit.id,
+			handle: unit.handle,
+			worktree: own?.root ?? null,
+			branch: own?.branch ?? null,
+			activity: act
+		};
+		if (sessionGone(ctx, unit, probe)) {
+			findings.push(BUSY.has(act) ? {
+				...base,
+				kind: "session-gone",
+				action: "keep",
+				reason: `its pane is gone but the session reads ${act}`
+			} : {
+				...base,
+				kind: "session-gone",
+				action: "prune",
+				reason: unit.pane ? "its pane is gone" : "no pane, and not seen for 15 minutes"
+			});
+			continue;
+		}
+		if (unit.status === "exited") {
+			findings.push({
+				...base,
+				kind: "exited",
+				...await exitedVerdict(ctx, unit, act, repoOf, unpushed)
+			});
+			continue;
+		}
+		if (unit.status !== "active" || !own || !linkedOnDisk(own) || isPrimaryCheckout(own.root, own.primaryRoot)) continue;
+		const repo = repoOf(own.root);
+		const entry = repo?.entries.get(resolve(own.root));
+		if (!repo || !entry) continue;
+		const landed = await landedBy(repo, entry, pullRequests);
+		if (!landed) continue;
+		findings.push({
+			...base,
+			kind: "landed-idle",
+			...await liveVerdict(entry, act, landed, unpushed)
+		});
+	}
+	for (const repo of repos.list) findings.push(...await orphans(ctx, repo, unpushed, occupied));
+	return findings;
+}
+/** What would clean up an exited unit, mirroring what `unit prune` does with it. */
+async function exitedVerdict(ctx, unit, act, repoOf, unpushed) {
+	if (BUSY.has(act)) return {
+		action: "keep",
+		reason: `recorded exited but the session reads ${act}`
+	};
+	const own = unit.worktree;
+	const landedRoot = (root) => {
+		const entry = repoOf(root)?.entries.get(resolve(root));
+		return entry?.merged === true && entry.dirty === false;
+	};
+	if (!keepsWorktree(ctx.store, unit, landedRoot)) return {
+		action: "prune",
+		reason: "it leaves no work on disk"
+	};
+	if (!own || !linkedOnDisk(own)) return {
+		action: "keep",
+		reason: "the last record pointing at unlanded work"
+	};
+	if (pointedAtByOther(ctx.store, own.root, unit.id)) return {
+		action: "keep",
+		reason: "another unit points at its worktree"
+	};
+	const entry = repoOf(own.root)?.entries.get(resolve(own.root));
+	if (entry?.dirty !== false) return {
+		action: "keep",
+		reason: dirtyReason(entry)
+	};
+	if (entry.merged !== true) return {
+		action: "keep",
+		reason: "its work has not landed"
+	};
+	if (own.lease) return {
+		action: "prune",
+		reason: "its work landed: prune releases its lease"
+	};
+	if (unpushed(own.root)) return {
+		action: "keep",
+		reason: "commits on no remote"
+	};
+	return {
+		action: "close",
+		reason: "its work landed: unit close removes its worktree"
+	};
+}
+/** What would clean up a live unit whose work has landed. */
+async function liveVerdict(entry, act, landed, unpushed) {
+	if (entry.dirty !== false) return {
+		action: "keep",
+		reason: `${landed}, but ${dirtyReason(entry)}`
+	};
+	if (unpushed(entry.root)) return {
+		action: "keep",
+		reason: `${landed}, but commits on no remote`
+	};
+	if (act === "idle" || act === "done") return {
+		action: "close",
+		reason: `${landed} and the session is ${act}`
+	};
+	return {
+		action: "keep",
+		reason: `${landed}, but the session reads ${act}`
+	};
+}
+/** Why a worktree counts as landed — its branch merged, or every pull request for it closed — or
+* `undefined` when it has not. */
+async function landedBy(repo, entry, pullRequests) {
+	if (entry.merged === true) return "branch merged";
+	if (!entry.branch) return void 0;
+	repo.prs ??= pullRequests(repo.primary).catch(() => void 0);
+	const states = (await repo.prs)?.get(entry.branch);
+	if (!states?.length || states.includes("OPEN")) return void 0;
+	return states.includes("MERGED") ? "pull request merged" : "pull request closed";
+}
+/** The linked worktrees under the repository's `<repo>.worktrees/` folder that no unit record names. */
+async function orphans(ctx, repo, unpushed, occupied) {
+	const folder = await normalizeWorktreePath(worktreesDir(repo.primary)).catch(() => worktreesDir(repo.primary));
+	const named = /* @__PURE__ */ new Set();
+	for (const u of listAgents(ctx.store)) for (const checkout of [u.worktree, u.sharedWorktree]) if (checkout?.root) named.add(await normalizeWorktreePath(checkout.root).catch(() => resolve(checkout.root)));
+	const ids = new Set(listAgents(ctx.store).map((u) => leaseHolder(u.id)));
+	const found = [];
+	for (const entry of repo.entries.values()) {
+		if (!entry.linked || !entry.root.startsWith(folder + sep) || named.has(entry.root)) continue;
+		const lease = parseLeaseReason(entry.locked);
+		if (entry.locked !== void 0 && !lease) continue;
+		if (lease && ids.has(lease.holder)) continue;
+		const base = {
+			kind: "orphan-worktree",
+			id: null,
+			handle: null,
+			worktree: entry.root,
+			branch: entry.branch ?? null
+		};
+		const activity = "unknown";
+		if (entry.prunable) {
+			found.push({
+				...base,
+				activity,
+				action: "remove",
+				reason: "its checkout is gone: git worktree prune clears it"
+			});
+			continue;
+		}
+		const held = lease ? `, leased by ${lease.holder}, which no unit carries` : "";
+		const keep = (reason) => ({
+			...base,
+			activity,
+			action: "keep",
+			reason: `${reason}${held}`
+		});
+		if (entry.dirty !== false) {
+			found.push(keep(dirtyReason(entry)));
+			continue;
+		}
+		if (entry.merged !== true) {
+			found.push(keep("its work has not landed"));
+			continue;
+		}
+		if (unpushed(entry.root)) {
+			found.push(keep("commits on no remote"));
+			continue;
+		}
+		const busy = await occupied(entry.root);
+		if (busy !== false) {
+			found.push(keep(busy ? "a live session works inside" : "cannot tell whether a session works inside"));
+			continue;
+		}
+		found.push({
+			...base,
+			activity,
+			action: "remove",
+			reason: lease ? `clean and landed${held}: release the lease, then remove it` : "clean, landed, and unleased"
+		});
+	}
+	return found;
+}
+function dirtyReason(entry) {
+	return entry?.dirty === true ? "uncommitted changes" : "cannot tell whether it has uncommitted changes";
+}
+/** Every repository a unit's worktree is in, with its worktrees listed once. */
+async function readRepos(ctx, units) {
+	const exec = asyncExec(ctx.exec ?? realExec);
+	const byPrimary = /* @__PURE__ */ new Map();
+	const byRoot = /* @__PURE__ */ new Map();
+	for (const unit of units) for (const checkout of [unit.worktree, unit.sharedWorktree]) {
+		if (!checkout?.root || !existsSync(checkout.root)) continue;
+		const primary = await primaryRoot({
+			from: checkout.root,
+			exec
+		}).catch(() => checkout.primaryRoot);
+		if (!primary) continue;
+		let repo = byPrimary.get(primary);
+		if (!repo) {
+			const listed = await listWorktrees({
+				primaryRoot: primary,
+				exec,
+				ignore: LEASE_IGNORE
+			}).catch(() => []);
+			repo = {
+				primary,
+				entries: new Map(listed.map((e) => [e.root, e]))
+			};
+			byPrimary.set(primary, repo);
+		}
+		const normalized = await normalizeWorktreePath(checkout.root).catch(() => resolve(checkout.root));
+		const entry = repo.entries.get(normalized);
+		if (entry) repo.entries.set(resolve(checkout.root), entry);
+		byRoot.set(resolve(checkout.root), repo);
+	}
+	return {
+		list: [...byPrimary.values()],
+		byRoot
+	};
+}
+/** Whether HEAD at `root` carries a commit no remote-tracking branch has. A repository git cannot
+* answer for counts as carrying one. */
+function commitsOnNoRemote(exec, root) {
+	const out = exec("git", [
+		"-C",
+		root,
+		"rev-list",
+		"--count",
+		"HEAD",
+		"--not",
+		"--remotes"
+	]);
+	return out === null || Number(out.trim()) !== 0;
+}
+/** The pull request states of one repository's branches, from one `gh pr list`. */
+function ghPullRequestStates(exec) {
+	return async (primaryRoot) => {
+		const url = exec("git", [
+			"-C",
+			primaryRoot,
+			"remote",
+			"get-url",
+			"origin"
+		]);
+		const slug = url ? /[:/]([^/:]+\/[^/]+?)(?:\.git)?$/.exec(url.trim())?.[1] : void 0;
+		if (!slug) return void 0;
+		const out = exec("gh", [
+			"pr",
+			"list",
+			"--repo",
+			slug,
+			"--state",
+			"all",
+			"--limit",
+			"1000",
+			"--json",
+			"headRefName,state"
+		]);
+		if (out === null) return void 0;
+		try {
+			const states = /* @__PURE__ */ new Map();
+			for (const pr of JSON.parse(out)) {
+				if (typeof pr.headRefName !== "string" || typeof pr.state !== "string") continue;
+				states.set(pr.headRefName, [...states.get(pr.headRefName) ?? [], pr.state]);
+			}
+			return states;
+		} catch {
+			return;
+		}
+	};
+}
+/** The worktree library's process probe: whether a live agent session works inside. */
+async function libraryOccupied(root) {
+	const sessions = await occupants(root).catch(() => void 0);
+	return sessions === void 0 ? void 0 : sessions.length > 0;
+}
 /** A record file exists but its content didn't parse as JSON — a torn write (crash mid-`writeFileSync`,
 * pre-atomic-write code path) or on-disk tampering. Carries the file path and the original parse
 * error so a caller can report exactly what's broken and where, rather than "Unexpected token" with
@@ -12231,25 +12719,6 @@ var CorruptRecordError = class extends Error {
 		this.name = "CorruptRecordError";
 	}
 };
-/**
-* Probe whether `pid` is alive using `process.kill(pid, 0)` — the POSIX "does this process exist"
-* idiom; it sends no signal, it only tests deliverability. `ESRCH` (no such process) is the only
-* errno that means "definitely dead". Every other errno — `EPERM` above all, common under sandboxes
-* and containers where a genuinely live process can be unsignalable by this one, or any process
-* owned by a different uid — reads as `'unknown'`, never `'dead'`: collapsing `EPERM` into "dead" is
-* exactly the defect this three-state return exists to make structurally impossible to reintroduce
-* at a new call site. Same-pid is trivially `'alive'` (a process checking its own prior identity,
-* e.g. after a crash-and-restart that reused nothing).
-*/
-function probeProcess(pid) {
-	if (pid === process.pid) return "alive";
-	try {
-		process.kill(pid, 0);
-		return "alive";
-	} catch (err) {
-		return err.code === "ESRCH" ? "dead" : "unknown";
-	}
-}
 var LockTimeoutError = class extends Error {
 	name;
 	constructor(name) {
@@ -12639,6 +13108,22 @@ async function awaitReply(ctx, input) {
 		await sleep(POLL_MS$1);
 	}
 }
+// src/activity.ts
+/** The reader over cyberlegion's sources; `env` and `exec` default to the process's own. */
+function activityReader(ctx = {}) {
+	return (units) => {
+		const read = readActivity(ctx, units);
+		return (unit) => activityOf(unit, read);
+	};
+}
+/**
+* Whether a session may still be mid-work, so nothing may close it: `working` (mid-turn) or
+* `blocked` (waiting on a person). `unknown` is not idle either, but it claims nothing, so it does
+* not keep a unit by itself; the unit's own answer and the mechanical evidence still decide.
+*/
+function busy(activity) {
+	return activity === "working" || activity === "blocked";
+}
 // src/project-address.ts
 const KEY_SCHEME = "cyberlegion";
 /** The project address of a checkout: a path in any checkout, a key this returned, or a unique name. */
@@ -12746,7 +13231,7 @@ function retirePod(ctx, act) {
 	});
 }
 /** Every recorded pod — of one project, or of all — with where its ownership stands now. */
-function listPods(ctx, projectRef) {
+function listPods(ctx, projectRef, activity = activityReader(ctx)) {
 	const bindings = readBindings(ctx);
 	const key = projectRef === void 0 || bindings.some((b) => b.project === projectRef) ? projectRef : projectAddressOf(ctx, projectRef).key;
 	const views = /* @__PURE__ */ new Map();
@@ -12758,16 +13243,23 @@ function listPods(ctx, projectRef) {
 		}
 		return views.get(project);
 	};
-	return bindings.filter((b) => key === void 0 || b.project === key).map((b) => {
+	const rows = bindings.filter((b) => key === void 0 || b.project === key).map((b) => {
 		const unit = ctx.store.getAgent(b.pod);
 		return {
-			...b,
-			handle: unit?.handle,
-			branch: unit?.worktree?.branch,
-			live: unit ? isLive(ctx, unit) : false,
-			owner: ownerState(b, viewOf(b.project))
+			binding: b,
+			unit,
+			live: unit ? isLive(ctx, unit) : false
 		};
 	});
+	const activityOf = activity(rows.flatMap((r) => r.live && r.unit ? [r.unit] : []));
+	return rows.map(({ binding: b, unit, live }) => ({
+		...b,
+		handle: unit?.handle,
+		branch: unit?.worktree?.branch,
+		live,
+		...live && unit ? { activity: activityOf(unit) } : {},
+		owner: ownerState(b, viewOf(b.project))
+	}));
 }
 function ownerState(b, view) {
 	if (b.state === "retired") return "retired";
@@ -19794,9 +20286,107 @@ function buildMissionRow(agentsRoot, agent) {
 		hal: inferHal(ledger)
 	};
 }
-/** Derive the mission row set for every ship in the fleet registry. */
-function buildMissions(agentsRoot, agents) {
-	return agents.map((a) => buildMissionRow(agentsRoot, a));
+/** Derive the mission row set for every ship in the fleet registry, reading activity once for all. */
+function buildMissions(agentsRoot, agents, activity = activityReader()) {
+	const activityOf = activity(agents);
+	return agents.map((a) => ({
+		...buildMissionRow(agentsRoot, a),
+		activity: activityOf(a)
+	}));
+}
+// src/sessions/ask.ts
+const ASK_BUDGET_MS = 12e4;
+/** Read a reply body: `DONE`, `UNFINISHED: <reason>`, or anything else. */
+function readAnswer(body) {
+	const text = body.trim();
+	if (/^DONE\.?$/i.test(text)) return { kind: "done" };
+	const m = /^UNFINISHED:\s*([\s\S]*)$/i.exec(text);
+	if (m) return {
+		kind: "unfinished",
+		reason: (m[1] ?? "").trim() || "(no reason given)"
+	};
+	return {
+		kind: "none",
+		reason: `unrecognized reply: ${text.slice(0, 200)}`
+	};
+}
+function keep(u, reason, answer) {
+	u.result = "keep";
+	u.reason = reason;
+	u.answer = answer;
+}
+async function askUnits(input) {
+	const { store, plan } = input;
+	const now = input.now ?? Date.now;
+	const budget = input.budgetMs ?? 12e4;
+	const ctx = {
+		store,
+		now
+	};
+	const caller = plan.caller;
+	const targets = plan.units.filter((u) => u.live && u.result === "close" && !u.answer);
+	const records = /* @__PURE__ */ new Map();
+	for (const u of targets) {
+		const rec = store.getAgent(u.id);
+		if (rec) records.set(u.id, rec);
+	}
+	const activityOf = (input.activity ?? activityReader())([...records.values()]);
+	const asked = [];
+	for (const u of targets) {
+		const rec = records.get(u.id);
+		if (rec) u.activity = activityOf(rec);
+		if (busy(u.activity)) {
+			keep(u, u.activity, {
+				kind: "none",
+				reason: `session is ${u.activity}, not asked`
+			});
+			continue;
+		}
+		const thread = `close-${u.id}-${now()}`;
+		send(ctx, {
+			fromId: caller.id,
+			to: u.id,
+			thread,
+			subject: "Closing?",
+			body: `Do you have unfinished work? Reply with: cyberlegion mail send --to ${caller.id} --thread ${thread} --body 'DONE' (or --body 'UNFINISHED: <reason>')`
+		});
+		asked.push({
+			u,
+			thread
+		});
+	}
+	const deadline = now() + budget;
+	await Promise.all(asked.map(async ({ u, thread }) => {
+		for (;;) {
+			const remaining = deadline - now();
+			if (remaining <= 0) return keep(u, "no answer", {
+				kind: "none",
+				reason: "no reply in time"
+			});
+			const out = await awaitReply(ctx, {
+				meId: caller.id,
+				thread,
+				from: u.id,
+				timeoutMs: remaining,
+				now,
+				...input.sleep ? { sleep: input.sleep } : {}
+			});
+			if (out.kind === "waiting") continue;
+			if (out.kind === "timed-out") return keep(u, "no answer", {
+				kind: "none",
+				reason: "no reply in time"
+			});
+			const answer = readAnswer(out.message.body);
+			if (answer?.kind === "done") {
+				u.answer = answer;
+				return;
+			}
+			if (answer?.kind === "unfinished") return keep(u, `unit reports unfinished work: ${answer.reason}`, answer);
+			return keep(u, "no answer", answer);
+		}
+	}));
+	plan.askedAt = new Date(now()).toISOString();
+	return plan;
 }
 // src/sessions/classify.ts
 /** The marker cyberlegion stamps into every worktree it spawns; `unit close` sets it aside too. */
@@ -19913,19 +20503,6 @@ function unreadOf(store, id) {
 		...m.blocked ? { blocked: true } : {}
 	}));
 }
-/** herdr's `agent_status` per pane id, from one `herdr pane list`. */
-async function herdrStatuses(run) {
-	const out = await run("herdr", ["pane", "list"]);
-	const map = /* @__PURE__ */ new Map();
-	if (!out.ok) return map;
-	try {
-		const panes = JSON.parse(out.stdout)?.result?.panes;
-		if (Array.isArray(panes)) {
-			for (const p of panes) if (typeof p?.pane_id === "string" && typeof p.agent_status === "string") map.set(p.pane_id, p.agent_status);
-		}
-	} catch {}
-	return map;
-}
 async function status(run, root) {
 	const r = await run("git", [
 		"-C",
@@ -20029,7 +20606,8 @@ async function buildPlan(input) {
 	const limit = input.concurrency ?? 8;
 	const now = input.now ?? Date.now;
 	const { store, caller, callerMux } = input;
-	const located = await pool(store.listAgents(), limit, async (rec) => {
+	const records = store.listAgents();
+	const located = await pool(records, limit, async (rec) => {
 		const mux = paneMux(rec);
 		const facts = {
 			self: rec.id === caller.id,
@@ -20185,11 +20763,9 @@ async function buildPlan(input) {
 		facts.repo = repo;
 		Object.assign(facts, await landedOf(run, root, branch, repo, facts.live));
 	});
-	const statuses = callerMux === "herdr" ? await herdrStatuses(run) : /* @__PURE__ */ new Map();
+	const activityOf = (input.activity ?? activityReader())(records.filter((r) => r.status !== "exited"));
 	const units = await pool(located, limit, async ({ rec, facts }) => {
 		const verdict = classify(facts);
-		const pane = rec.pane?.id;
-		const agentStatus = facts.live && pane ? statuses.get(pane) : void 0;
 		return {
 			id: rec.id,
 			handle: rec.handle,
@@ -20203,7 +20779,7 @@ async function buildPlan(input) {
 				...rec.sharedWorktree.owner ? { owner: rec.sharedWorktree.owner } : {}
 			} } : {},
 			...verdict,
-			...agentStatus ? { agentStatus } : {},
+			...facts.live ? { activity: activityOf(rec) } : {},
 			snapshot: await snapshotOf(run, rec)
 		};
 	});
@@ -20215,8 +20791,43 @@ async function buildPlan(input) {
 			mux: callerMux
 		},
 		pruned: input.pruned ?? [],
+		...staleOf(input.stale),
 		units
 	};
+}
+function staleOf(stale) {
+	if (!stale) return {};
+	if (!Array.isArray(stale)) return { staleError: stale.error };
+	const report = {
+		candidates: [],
+		unheld: []
+	};
+	for (const f of stale) {
+		if (f.kind === "landed-idle" && f.id) report.candidates.push({
+			id: f.id,
+			handle: f.handle ?? f.id,
+			action: f.action,
+			reason: f.reason
+		});
+		if (f.kind === "orphan-worktree" && f.worktree) report.unheld.push({
+			worktree: f.worktree,
+			...f.branch ? { branch: f.branch } : {},
+			action: f.action,
+			reason: f.reason
+		});
+	}
+	return { stale: report };
+}
+/**
+* Read cyberlegion's stale report for the plan. Read-only: it closes, prunes, and removes nothing.
+* A failure is recorded, not thrown, since the sweep's own rules decide without it.
+*/
+async function staleBeforePlan(ctx) {
+	try {
+		return await findStale(ctx);
+	} catch (err) {
+		return { error: err instanceof Error ? err.message : String(err) };
+	}
 }
 /**
 * Run cyberlegion's `unit prune` the way `sessions plan` needs it, and return what it deleted. It
@@ -20237,97 +20848,6 @@ function writePlan(path, plan) {
 function readPlan(path) {
 	const plan = JSON.parse(readFileSync(path, "utf8"));
 	if (plan?.version !== 1 || !Array.isArray(plan.units)) throw new Error(`${path} is not a cyberfleet sessions plan`);
-	return plan;
-}
-// src/sessions/ask.ts
-const ASK_BUDGET_MS = 12e4;
-/** Read a reply body: `DONE`, `UNFINISHED: <reason>`, or anything else. */
-function readAnswer(body) {
-	const text = body.trim();
-	if (/^DONE\.?$/i.test(text)) return { kind: "done" };
-	const m = /^UNFINISHED:\s*([\s\S]*)$/i.exec(text);
-	if (m) return {
-		kind: "unfinished",
-		reason: (m[1] ?? "").trim() || "(no reason given)"
-	};
-	return {
-		kind: "none",
-		reason: `unrecognized reply: ${text.slice(0, 200)}`
-	};
-}
-function keep(u, reason, answer) {
-	u.result = "keep";
-	u.reason = reason;
-	u.answer = answer;
-}
-async function askUnits(input) {
-	const { store, plan } = input;
-	const now = input.now ?? Date.now;
-	const run = input.run ?? realRun;
-	const budget = input.budgetMs ?? 12e4;
-	const ctx = {
-		store,
-		now
-	};
-	const caller = plan.caller;
-	const targets = plan.units.filter((u) => u.live && u.result === "close" && !u.answer);
-	const statuses = caller.mux === "herdr" ? await herdrStatuses(run) : /* @__PURE__ */ new Map();
-	const asked = [];
-	for (const u of targets) {
-		const fresh = statuses.get(store.getAgent(u.id)?.pane?.id ?? "");
-		if (fresh) u.agentStatus = fresh;
-		const status = u.agentStatus;
-		if (status === "working" || status === "blocked") {
-			keep(u, "working", {
-				kind: "none",
-				reason: `pane is ${status}, not asked`
-			});
-			continue;
-		}
-		const thread = `close-${u.id}-${now()}`;
-		send(ctx, {
-			fromId: caller.id,
-			to: u.id,
-			thread,
-			subject: "Closing?",
-			body: `Do you have unfinished work? Reply with: cyberlegion mail send --to ${caller.id} --thread ${thread} --body 'DONE' (or --body 'UNFINISHED: <reason>')`
-		});
-		asked.push({
-			u,
-			thread
-		});
-	}
-	const deadline = now() + budget;
-	await Promise.all(asked.map(async ({ u, thread }) => {
-		for (;;) {
-			const remaining = deadline - now();
-			if (remaining <= 0) return keep(u, "no answer", {
-				kind: "none",
-				reason: "no reply in time"
-			});
-			const out = await awaitReply(ctx, {
-				meId: caller.id,
-				thread,
-				from: u.id,
-				timeoutMs: remaining,
-				now,
-				...input.sleep ? { sleep: input.sleep } : {}
-			});
-			if (out.kind === "waiting") continue;
-			if (out.kind === "timed-out") return keep(u, "no answer", {
-				kind: "none",
-				reason: "no reply in time"
-			});
-			const answer = readAnswer(out.message.body);
-			if (answer?.kind === "done") {
-				u.answer = answer;
-				return;
-			}
-			if (answer?.kind === "unfinished") return keep(u, `unit reports unfinished work: ${answer.reason}`, answer);
-			return keep(u, "no answer", answer);
-		}
-	}));
-	plan.askedAt = new Date(now()).toISOString();
 	return plan;
 }
 // src/sessions/close.ts
@@ -20361,6 +20881,11 @@ async function closeUnits(input) {
 	});
 	const byId = new Map(plan.units.map((u) => [u.id, u]));
 	const ids = [...new Set(input.ids)];
+	const records = ids.flatMap((id) => {
+		const rec = ctx.store.getAgent(id);
+		return rec && rec.status !== "exited" ? [rec] : [];
+	});
+	const activityOf = (input.activity ?? activityReader(ctx))(records);
 	const forced = new Set(input.force);
 	const out = {
 		closed: [],
@@ -20395,6 +20920,15 @@ async function closeUnits(input) {
 				id,
 				handle: u.handle,
 				reason: "no longer registered"
+			});
+			continue;
+		}
+		const activity = rec.status !== "exited" ? activityOf(rec) : void 0;
+		if (busy(activity)) {
+			out.refused.push({
+				id,
+				handle: u.handle,
+				reason: `session is ${activity} now`
 			});
 			continue;
 		}
@@ -20437,6 +20971,7 @@ const row = (u) => ({
 	id: u.id,
 	handle: u.handle,
 	live: u.live,
+	...u.activity ? { activity: u.activity } : {},
 	seat: u.seat,
 	...u.branch ? { branch: u.branch } : {},
 	...u.shared ? { shared: u.shared.root } : {},
@@ -20479,6 +21014,15 @@ function evidenceOf(u) {
 	});
 	return out;
 }
+/** How many times each value occurs, most first. */
+function countBy(values) {
+	const counts = /* @__PURE__ */ new Map();
+	for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+	return [...counts].map(([reason, count]) => ({
+		reason,
+		count
+	})).sort((a, b) => b.count - a.count);
+}
 const liveFirst = (a, b) => Number(b.live) - Number(a.live);
 function summarize(plan, path) {
 	const inScope = plan.units.filter((u) => !OUT_OF_SCOPE.has(u.rule));
@@ -20508,6 +21052,20 @@ function summarize(plan, path) {
 		})),
 		keep: [...keep.values()].sort((a, b) => b.live + b.exited - (a.live + a.exited)),
 		pruned: plan.pruned ?? [],
+		candidates: (plan.stale?.candidates ?? []).map((c) => {
+			const u = plan.units.find((p) => p.id === c.id);
+			return {
+				id: c.id,
+				handle: c.handle,
+				stale: `${c.action}: ${c.reason}`,
+				result: u?.result ?? "-",
+				rule: u?.rule ?? "-",
+				reason: u?.reason ?? "not in the plan"
+			};
+		}),
+		unheld: (plan.stale?.unheld ?? []).filter((w) => w.action !== "keep"),
+		unheldKept: countBy((plan.stale?.unheld ?? []).filter((w) => w.action === "keep").map((w) => w.reason)),
+		...plan.staleError ? { staleError: plan.staleError } : {},
 		...unasked && !plan.askedAt ? { next: `cyberfleet sessions ask ${path}` } : {}
 	};
 }
@@ -20523,6 +21081,10 @@ const rowFields = [
 	{
 		key: "live",
 		get: (r) => r.live ? "live" : "exited"
+	},
+	{
+		key: "activity",
+		get: (r) => r.activity ?? "-"
 	},
 	{
 		key: "seat",
@@ -20595,7 +21157,60 @@ function summaryToon(s) {
 		}, {
 			key: "handle",
 			get: (p) => p.handle
-		}], `pruned: ${s.pruned.length} exited records deleted by unit prune`)
+		}], `pruned: ${s.pruned.length} exited records deleted by unit prune`),
+		...s.staleError ? [toonObject({ "stale report": `unavailable (${s.staleError})` })] : [
+			toonList("candidates", s.candidates, [
+				{
+					key: "id",
+					get: (c) => c.id
+				},
+				{
+					key: "handle",
+					get: (c) => c.handle
+				},
+				{
+					key: "stale",
+					get: (c) => c.stale
+				},
+				{
+					key: "result",
+					get: (c) => c.result
+				},
+				{
+					key: "rule",
+					get: (c) => c.rule
+				},
+				{
+					key: "reason",
+					get: (c) => c.reason
+				}
+			], `landed-idle candidates: ${s.candidates.length}, decided by the rules above`),
+			toonList("unheld", s.unheld, [
+				{
+					key: "worktree",
+					get: (w) => w.worktree
+				},
+				{
+					key: "branch",
+					get: (w) => w.branch ?? "-"
+				},
+				{
+					key: "action",
+					get: (w) => w.action
+				},
+				{
+					key: "reason",
+					get: (w) => w.reason
+				}
+			], `worktrees nothing holds: ${s.unheld.length} to remove, ${s.unheldKept.reduce((n, k) => n + k.count, 0)} kept`),
+			toonList("unheldKept", s.unheldKept, [{
+				key: "reason",
+				get: (k) => k.reason
+			}, {
+				key: "count",
+				get: (k) => k.count
+			}], "kept worktrees nothing holds, by reason")
+		]
 	].join("\n");
 }
 function closeToon(out) {
@@ -20669,7 +21284,7 @@ program.name("cyberfleet").description("Fleet layer over cyberlegion — ships, 
 rootOpts(program.command("missions")).description("who needs the Council's hands — ships × mission × gate × leash, derived from SDD state").option("--agents-root <path>", "override the root under which .agents/ is resolved (default: the primary checkout)").action((opts) => {
 	const ctx = ctxOf(opts);
 	touch(ctx);
-	const rows = buildMissions(opts.agentsRoot ?? resolveAgentsRoot(realExec), listAgents(ctx.store).filter((a) => a.status !== "exited"));
+	const rows = buildMissions(opts.agentsRoot ?? resolveAgentsRoot(realExec), listAgents(ctx.store).filter((a) => a.status !== "exited"), activityReader(ctx));
 	emit(formatOf(opts), {
 		toon: toonList("missions", rows, [
 			{
@@ -20683,6 +21298,10 @@ rootOpts(program.command("missions")).description("who needs the Council's hands
 			{
 				key: "status",
 				get: (r) => r.status
+			},
+			{
+				key: "activity",
+				get: (r) => r.activity
 			},
 			{
 				key: "mission",
@@ -20785,6 +21404,10 @@ rootOpts(program.command("pods")).description("list the pods each project's Capt
 				get: (r) => r.live ? "yes" : "no"
 			},
 			{
+				key: "activity",
+				get: (r) => r.activity ?? "-"
+			},
+			{
 				key: "owner",
 				get: (r) => r.owner
 			},
@@ -20847,6 +21470,7 @@ rootOpts(sessionsCmd.command("plan")).description("classify every unit as close,
 	const ctx = ctxOf(opts);
 	const mux = callerMux(ctx.env ?? process.env);
 	const pruned = await pruneBeforePlan(ctx);
+	const stale = await staleBeforePlan(ctx);
 	const self = selfOf(ctx);
 	const plan = await buildPlan({
 		store: ctx.store,
@@ -20855,7 +21479,9 @@ rootOpts(sessionsCmd.command("plan")).description("classify every unit as close,
 			handle: self.handle
 		},
 		callerMux: mux,
-		pruned
+		pruned,
+		stale,
+		activity: activityReader(ctx)
 	});
 	const path = opts.out ?? join(tmpdir(), "cyberfleet-sessions", `plan-${plan.createdAt.replace(/[:.]/g, "-")}-${self.id}.json`);
 	writePlan(path, plan);

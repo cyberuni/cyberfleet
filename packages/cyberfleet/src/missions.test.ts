@@ -108,4 +108,18 @@ describe('buildMissions', () => {
 		expect(rows[1].handle).toBe('bob')
 		expect(rows[1].cr).toBeNull()
 	})
+
+	it("gives each ship its session's activity next to its status, read once for the whole fleet", () => {
+		const agents = [agent({ id: 'a1', handle: 'alice' }), agent({ id: 'a2', handle: 'bob' })]
+		const reads: string[][] = []
+		const rows = buildMissions(agentsRoot, agents, (units) => {
+			reads.push(units.map((u) => u.id))
+			return (u) => (u.id === 'a1' ? 'working' : 'unknown')
+		})
+		expect(rows.map((r) => [r.handle, r.status, r.activity])).toEqual([
+			['alice', 'active', 'working'],
+			['bob', 'active', 'unknown'],
+		])
+		expect(reads).toEqual([['a1', 'a2']])
+	})
 })

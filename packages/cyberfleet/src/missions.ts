@@ -1,8 +1,9 @@
 // The query-first fleet view (ADR-0022 decision 10): derive, per ship, its mission/gate/leash/HAL
 // state from SDD's durable filesystem state — nothing here is tracked as mutable view state.
 
-import type { AgentRecord, Exec } from 'cyberlegion'
+import type { Activity, AgentRecord, Exec } from 'cyberlegion'
 import { projectRoot, resolvePrimaryRoot } from 'cyberlegion'
+import { activityReader, type ReadActivity } from './activity.ts'
 import { computeNeedsCouncil, inferHal } from './sdd/hal.ts'
 import { hasHalt, readLedgerState, readPlanBrief, readSpecStatus } from './sdd/read.ts'
 
@@ -101,7 +102,18 @@ export function buildMissionRow(agentsRoot: string, agent: AgentRecord): Mission
 	}
 }
 
-/** Derive the mission row set for every ship in the fleet registry. */
-export function buildMissions(agentsRoot: string, agents: AgentRecord[]): MissionRow[] {
-	return agents.map((a) => buildMissionRow(agentsRoot, a))
+/** A mission row, with what the ship's session is doing now next to its `status`. */
+export interface FleetRow extends MissionRow {
+	/** cyberlegion's read of the session: `working`, `idle`, `blocked`, `done`, or `unknown`. */
+	activity: Activity
+}
+
+/** Derive the mission row set for every ship in the fleet registry, reading activity once for all. */
+export function buildMissions(
+	agentsRoot: string,
+	agents: AgentRecord[],
+	activity: ReadActivity = activityReader(),
+): FleetRow[] {
+	const activityOf = activity(agents)
+	return agents.map((a) => ({ ...buildMissionRow(agentsRoot, a), activity: activityOf(a) }))
 }

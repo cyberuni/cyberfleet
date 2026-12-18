@@ -7,7 +7,18 @@
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { type AgentRecord, type IdContext, landedWorktrees, prune, type Store } from 'cyberlegion'
+import {
+	type Activity,
+	type AgentRecord,
+	findStale,
+	type IdContext,
+	landedWorktrees,
+	prune,
+	type StaleAction,
+	type StaleFinding,
+	type Store,
+} from 'cyberlegion'
+import { activityReader, type ReadActivity } from '../activity.ts'
 import {
 	classify,
 	type MailItem,
@@ -65,8 +76,10 @@ export interface UnitPlan extends Verdict {
 	root?: string
 	/** The worktree the unit works in but does not own. Closing the unit never touches it. */
 	shared?: { root: string; branch?: string; owner?: string }
-	/** herdr's `agent_status` for the unit's pane, when the caller is on herdr. */
-	agentStatus?: string
+	/** What the live unit's session was doing when the plan read it (cyberlegion's activity):
+	 * `working`, `idle`, `blocked`, `done`, or `unknown` when no source reports it. Absent for an
+	 * exited unit. `sessions ask` and `sessions close` read it again rather than trust this one. */
+	activity?: Activity
 	/** The unit's answer to the step-4 question, once `sessions ask` ran. */
 	answer?: Answer
 	snapshot: Snapshot
@@ -81,6 +94,10 @@ export interface Plan {
 	/** The exited records cyberlegion's `unit prune` deleted just before this plan read the fleet:
 	 * each left nothing on disk to close. Absent from plans written before cyberlegion 2.0.0. */
 	pruned?: PrunedUnit[]
+	/** What cyberlegion's stale report (`findStale`) offered this sweep. Absent when it was not read. */
+	stale?: StaleReport
+	/** Why the stale report could not be read; the sweep runs on its own rules without it. */
+	staleError?: string
 	units: UnitPlan[]
 }
 
@@ -89,13 +106,29 @@ export interface PrunedUnit {
 	handle: string
 }
 
+/**
+ * The part of cyberlegion's stale report the sweep uses. `candidates` are its `landed-idle` units:
+ * live, with their own worktree's work landed. They are candidates only: the rule table still decides
+ * each unit, and a candidate it keeps stays kept. `unheld` are its `orphan-worktree` findings: linked
+ * worktrees under `<repo>.worktrees/` that no unit record names. No unit owns them, so no close
+ * reaches them, and the sweep removes none.
+ */
+export interface StaleReport {
+	candidates: { id: string; handle: string; action: StaleAction; reason: string }[]
+	unheld: { worktree: string; branch?: string; action: StaleAction; reason: string }[]
+}
+
 export interface PlanInput {
 	store: Store
 	caller: { id: string; handle: string }
 	callerMux: string
 	/** What `unit prune` deleted before this plan, recorded so the Council sees it. */
 	pruned?: PrunedUnit[]
+	/** cyberlegion's stale report (`staleBeforePlan`), or why it could not be read. */
+	stale?: StaleFinding[] | { error: string }
 	run?: Run
+	/** Reads each session's activity. Defaults to cyberlegion's sources for this process. */
+	activity?: ReadActivity
 	now?: () => number
 	concurrency?: number
 }
@@ -123,20 +156,6 @@ function unreadOf(store: Store, id: string): MailItem[] {
 		sentAt: m.sentAt,
 		...(m.blocked ? { blocked: true as const } : {}),
 	}))
-}
-
-/** herdr's `agent_status` per pane id, from one `herdr pane list`. */
-export async function herdrStatuses(run: Run): Promise<Map<string, string>> {
-	const out = await run('herdr', ['pane', 'list'])
-	const map = new Map<string, string>()
-	if (!out.ok) return map
-	try {
-		const panes = JSON.parse(out.stdout)?.result?.panes
-		if (Array.isArray(panes))
-			for (const p of panes)
-				if (typeof p?.pane_id === 'string' && typeof p.agent_status === 'string') map.set(p.pane_id, p.agent_status)
-	} catch {}
-	return map
 }
 
 async function status(run: Run, root: string): Promise<string[] | null> {
@@ -318,11 +337,9 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
 		Object.assign(facts, await landedOf(run, root, branch, repo, facts.live))
 	})
 
-	const statuses = callerMux === 'herdr' ? await herdrStatuses(run) : new Map<string, string>()
+	const activityOf = (input.activity ?? activityReader())(records.filter((r) => r.status !== 'exited'))
 	const units = await pool(located, limit, async ({ rec, facts }): Promise<UnitPlan> => {
 		const verdict = classify(facts)
-		const pane = rec.pane?.id
-		const agentStatus = facts.live && pane ? statuses.get(pane) : undefined
 		return {
 			id: rec.id,
 			handle: rec.handle,
@@ -340,7 +357,7 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
 					}
 				: {}),
 			...verdict,
-			...(agentStatus ? { agentStatus } : {}),
+			...(facts.live ? { activity: activityOf(rec) } : {}),
 			snapshot: await snapshotOf(run, rec),
 		}
 	})
@@ -350,7 +367,38 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
 		createdAt: new Date(now()).toISOString(),
 		caller: { ...caller, mux: callerMux },
 		pruned: input.pruned ?? [],
+		...staleOf(input.stale),
 		units,
+	}
+}
+
+function staleOf(stale: PlanInput['stale']): Pick<Plan, 'stale' | 'staleError'> {
+	if (!stale) return {}
+	if (!Array.isArray(stale)) return { staleError: stale.error }
+	const report: StaleReport = { candidates: [], unheld: [] }
+	for (const f of stale) {
+		if (f.kind === 'landed-idle' && f.id)
+			report.candidates.push({ id: f.id, handle: f.handle ?? f.id, action: f.action, reason: f.reason })
+		if (f.kind === 'orphan-worktree' && f.worktree)
+			report.unheld.push({
+				worktree: f.worktree,
+				...(f.branch ? { branch: f.branch } : {}),
+				action: f.action,
+				reason: f.reason,
+			})
+	}
+	return { stale: report }
+}
+
+/**
+ * Read cyberlegion's stale report for the plan. Read-only: it closes, prunes, and removes nothing.
+ * A failure is recorded, not thrown, since the sweep's own rules decide without it.
+ */
+export async function staleBeforePlan(ctx: IdContext): Promise<StaleFinding[] | { error: string }> {
+	try {
+		return await findStale(ctx)
+	} catch (err) {
+		return { error: err instanceof Error ? err.message : String(err) }
 	}
 }
 

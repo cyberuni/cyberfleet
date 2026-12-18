@@ -32,13 +32,18 @@ Not for retiring a pod's record: that belongs to the pod's Captain (`cyberfleet 
   Each unit gets a rule, a result (close, ask, or keep), a reason, its pull requests, and the
   evidence the Council needs: leftover files, `+` commits not on the default branch, or unread mail,
   the first 10 of each and how many more.
+  It records each live unit's activity from cyberlegion (`working`, `idle`, `blocked`, `done`, or
+  `unknown`), on any multiplexer, or none for a Claude Code session. It also reads cyberlegion's
+  read-only stale report (`findStale`): its `landed-idle` units are listed as candidates beside the
+  verdict the rules gave each, since the rules decide, and its `orphan-worktree` findings are listed
+  as worktrees nothing holds, which the sweep never removes.
 - **`sessions ask <plan>`** mails each live close-group unit one question by full id ("Do you have
-  unfinished work? Reply DONE or UNFINISHED: <reason>"), skipping panes herdr shows working or
-  blocked, and awaits every thread together within one 120-second budget. DONE leaves a unit in
+  unfinished work? Reply DONE or UNFINISHED: <reason>"), keeping without asking any unit whose
+  session reads working or blocked when it asks, and awaits every thread together within one 120-second budget. DONE leaves a unit in
   close; anything else, or no reply, keeps it. It records the answers in the plan.
 - **`sessions close <plan> --ids <id…> [--force <id…>]`** closes each confirmed unit with
   cyberlegion's `unit close`. It refuses a keep-group unit, a live unit that did not answer DONE, a
-  unit whose status, HEAD, or worktree status changed since the plan, and `--force` for anything but
+  unit whose session reads working or blocked now, a unit whose status, HEAD, or worktree status changed since the plan, and `--force` for anything but
   an ask-group unit with leftover files in a worktree it owns, or for any seat. It never retires a pod.
 
 A unit spawned into another unit's worktree owns none: cyberlegion records that worktree as its

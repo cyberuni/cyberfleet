@@ -95,7 +95,7 @@ function race(hub: string, call: string): Promise<{ ok: true; value: unknown } |
 }
 
 /** A listed row, back to the binding it was read from. */
-function bindingOf({ handle: _h, branch: _b, live: _l, owner: _o, ...binding }: PodRow): PodBinding {
+function bindingOf({ handle: _h, branch: _b, live: _l, activity: _a, owner: _o, ...binding }: PodRow): PodBinding {
 	return binding
 }
 
@@ -354,6 +354,24 @@ describe('between Captain sessions — the role keeps its pods, and they stay vi
 		bindPod(ctx, { project: root, captain: 'cap', generation, pod: 'pod1' })
 		live.delete('pod1')
 		expect(listPods(ctx, root)).toMatchObject([{ pod: 'pod1', owner: 'current', live: false }])
+	})
+})
+
+describe('listPods activity', () => {
+	it("shows a live pod's session activity next to its liveness, and none for a pod whose session is gone", () => {
+		const { root, trees } = repo('alpha', 'pod-1', 'pod-2')
+		unit('cap', root)
+		unit('pod1', root, trees[0])
+		unit('pod2', root, trees[1])
+		const generation = startCaptain(root, 'cap')
+		bindPod(ctx, { project: root, captain: 'cap', generation, pod: 'pod1' })
+		bindPod(ctx, { project: root, captain: 'cap', generation, pod: 'pod2' })
+		live.delete('pod2')
+		const rows = listPods(ctx, root, () => (u) => (u.id === 'pod1' ? 'blocked' : 'idle'))
+		expect(rows.map((r) => [r.pod, r.live, r.activity])).toEqual([
+			['pod1', true, 'blocked'],
+			['pod2', false, undefined],
+		])
 	})
 })
 

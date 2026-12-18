@@ -34,6 +34,13 @@ describe('close-sessions skill', () => {
 		expect(s.indexOf('cyberfleet sessions plan')).toBeLessThan(s.indexOf('cyberfleet sessions ask <path>'))
 	})
 
+	it("shows cyberlegion's stale candidates and the worktrees nothing holds, and removes none of them", () => {
+		const s = section('## 2. Show the Council')
+		expect(s).toContain('landed-idle')
+		expect(s).toContain('worktrees nothing holds')
+		expect(section('## Never')).toContain('Never remove a worktree')
+	})
+
 	it('asks about the close group, then the ask group, and never lets the first yes cover the second', () => {
 		const s = section('## 3. Ask two questions')
 		expect(s.indexOf('"Close these N units?"')).toBeLessThan(s.indexOf('Which should I close?"'))

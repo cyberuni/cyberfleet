@@ -19,12 +19,13 @@ import {
 	toonObject,
 	touch,
 } from 'cyberlegion'
+import { activityReader } from './activity.ts'
 import { bindPod, listPods, type PodAct, retirePod, showCaptain } from './captain.ts'
 import { jump, jumpBack, jumpToon } from './jump.ts'
 import { buildMissions, resolveAgentsRoot } from './missions.ts'
 import { ASK_BUDGET_MS, askUnits } from './sessions/ask.ts'
 import { closeUnits } from './sessions/close.ts'
-import { buildPlan, pruneBeforePlan, readPlan, writePlan } from './sessions/plan.ts'
+import { buildPlan, pruneBeforePlan, readPlan, staleBeforePlan, writePlan } from './sessions/plan.ts'
 import { closeToon, summarize, summaryToon } from './sessions/summary.ts'
 
 // cyberfleet — the fleet layer on top of cyberlegion's mechanism. It carries ONLY fleet-specific
@@ -87,7 +88,7 @@ rootOpts(program.command('missions'))
 		touch(ctx)
 		const agentsRoot = opts.agentsRoot ?? resolveAgentsRoot(realExec)
 		const agents = listAgents(ctx.store).filter((a) => a.status !== 'exited')
-		const rows = buildMissions(agentsRoot, agents)
+		const rows = buildMissions(agentsRoot, agents, activityReader(ctx))
 		emit(formatOf(opts), {
 			toon: toonList(
 				'missions',
@@ -96,6 +97,7 @@ rootOpts(program.command('missions'))
 					{ key: 'handle', get: (r) => r.handle },
 					{ key: 'branch', get: (r) => r.branch ?? '-' },
 					{ key: 'status', get: (r) => r.status },
+					{ key: 'activity', get: (r) => r.activity },
 					{
 						key: 'mission',
 						get: (r) => (r.mission ? `${r.mission.status} ${r.mission.completed}/${r.mission.total}` : '-'),
@@ -202,6 +204,7 @@ rootOpts(program.command('pods'))
 					{ key: 'pod', get: (r) => r.handle ?? r.pod },
 					{ key: 'branch', get: (r) => r.branch ?? '-' },
 					{ key: 'live', get: (r) => (r.live ? 'yes' : 'no') },
+					{ key: 'activity', get: (r) => r.activity ?? '-' },
 					{ key: 'owner', get: (r) => r.owner },
 					{ key: 'sortie', get: (r) => r.sortie ?? '-' },
 				],
@@ -278,12 +281,16 @@ rootOpts(sessionsCmd.command('plan'))
 		const mux = callerMux(ctx.env ?? process.env)
 		// The plan names what prune deleted so the Council sees what went, though it reaches no group.
 		const pruned = await pruneBeforePlan(ctx)
+		// Read-only: candidates for the rules below, and the worktrees no record names.
+		const stale = await staleBeforePlan(ctx)
 		const self = selfOf(ctx)
 		const plan = await buildPlan({
 			store: ctx.store,
 			caller: { id: self.id, handle: self.handle },
 			callerMux: mux,
 			pruned,
+			stale,
+			activity: activityReader(ctx),
 		})
 		const path =
 			opts.out ?? join(tmpdir(), 'cyberfleet-sessions', `plan-${plan.createdAt.replace(/[:.]/g, '-')}-${self.id}.json`)
