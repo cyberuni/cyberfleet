@@ -25,7 +25,7 @@ import { jump, jumpBack, jumpToon } from './jump.ts'
 import { buildMissions, resolveAgentsRoot } from './missions.ts'
 import { ASK_BUDGET_MS, askUnits } from './sessions/ask.ts'
 import { closeUnits } from './sessions/close.ts'
-import { buildPlan, pruneBeforePlan, readPlan, writePlan } from './sessions/plan.ts'
+import { buildPlan, pruneBeforePlan, readPlan, staleBeforePlan, writePlan } from './sessions/plan.ts'
 import { closeToon, summarize, summaryToon } from './sessions/summary.ts'
 
 // cyberfleet — the fleet layer on top of cyberlegion's mechanism. It carries ONLY fleet-specific
@@ -281,12 +281,16 @@ rootOpts(sessionsCmd.command('plan'))
 		const mux = callerMux(ctx.env ?? process.env)
 		// The plan names what prune deleted so the Council sees what went, though it reaches no group.
 		const pruned = await pruneBeforePlan(ctx)
+		// Read-only: candidates for the rules below, and the worktrees no record names.
+		const stale = await staleBeforePlan(ctx)
 		const self = selfOf(ctx)
 		const plan = await buildPlan({
 			store: ctx.store,
 			caller: { id: self.id, handle: self.handle },
 			callerMux: mux,
 			pruned,
+			stale,
+			activity: activityReader(ctx),
 		})
 		const path =
 			opts.out ?? join(tmpdir(), 'cyberfleet-sessions', `plan-${plan.createdAt.replace(/[:.]/g, '-')}-${self.id}.json`)

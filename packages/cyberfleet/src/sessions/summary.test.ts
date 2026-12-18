@@ -20,6 +20,19 @@ const plan: Plan = {
 	createdAt: '',
 	caller: { id: 'me', handle: 'council', mux: 'herdr' },
 	pruned: [{ id: 'p1', handle: 'h-p1' }],
+	stale: {
+		candidates: [
+			{ id: 'y', handle: 'h-y', action: 'close', reason: 'pull request merged' },
+			{ id: 'k', handle: 'h-k', action: 'close', reason: 'all pull requests closed' },
+			{ id: 'w', handle: 'h-w', action: 'keep', reason: 'session is working' },
+		],
+		unheld: [
+			{ worktree: '/r.worktrees/old', branch: 'feat/old', action: 'remove', reason: 'branch merged' },
+			{ worktree: '/r.worktrees/a', action: 'keep', reason: 'uncommitted changes' },
+			{ worktree: '/r.worktrees/b', action: 'keep', reason: 'uncommitted changes' },
+			{ worktree: '/r.worktrees/c', action: 'keep', reason: 'commits on no remote' },
+		],
+	},
 	units: [
 		u('me', { rule: '1', result: 'keep', reason: 'this session' }),
 		u('t', { rule: '3', result: 'keep', reason: 'out of scope', live: false }),
@@ -111,5 +124,50 @@ describe('sessions summary', () => {
 		expect(text).toContain('close: 4 (2 live, 2 exited)')
 		expect(text).toContain('pruned: 1 exited records deleted by unit prune')
 		expect(text).toContain('  p1,h-p1')
+	})
+
+	it("lists cyberlegion's landed-idle candidates with the verdict cyberfleet's own rules gave each", () => {
+		expect(s.candidates).toEqual([
+			{
+				id: 'y',
+				handle: 'h-y',
+				stale: 'close: pull request merged',
+				result: 'close',
+				rule: '15',
+				reason: 'work landed',
+			},
+			{
+				id: 'k',
+				handle: 'h-k',
+				stale: 'close: all pull requests closed',
+				result: 'keep',
+				rule: '10',
+				reason: 'pull request open',
+			},
+			{ id: 'w', handle: 'h-w', stale: 'keep: session is working', result: '-', rule: '-', reason: 'not in the plan' },
+		])
+	})
+
+	it('lists the worktrees nothing holds that could go, and counts the rest by why they stay', () => {
+		expect(s.unheld).toEqual([
+			{ worktree: '/r.worktrees/old', branch: 'feat/old', action: 'remove', reason: 'branch merged' },
+		])
+		expect(s.unheldKept).toEqual([
+			{ reason: 'uncommitted changes', count: 2 },
+			{ reason: 'commits on no remote', count: 1 },
+		])
+		const text = summaryToon(s)
+		expect(text).toContain('worktrees nothing holds: 1 to remove, 3 kept')
+		expect(text).toContain('  uncommitted changes,2')
+		expect(text).toContain('  /r.worktrees/old,feat/old,remove,branch merged')
+		expect(text).toContain('landed-idle candidates: 3')
+	})
+
+	it("says when cyberlegion's stale report could not be read, and lists nothing from it", () => {
+		const { stale: _, ...rest } = plan
+		const failed = summarize({ ...rest, staleError: 'gh: not found' }, '/tmp/plan.json')
+		expect(failed).toMatchObject({ candidates: [], unheld: [], unheldKept: [], staleError: 'gh: not found' })
+		expect(summaryToon(failed)).toContain('stale report: unavailable (gh: not found)')
+		expect(summarize(rest, '/tmp/plan.json')).toMatchObject({ candidates: [], unheld: [] })
 	})
 })

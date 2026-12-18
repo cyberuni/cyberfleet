@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type Activity, type AgentRecord, FileStore, type Message, send } from 'cyberlegion'
+import { type Activity, type AgentRecord, FileStore, type Message, type StaleFinding, send } from 'cyberlegion'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ReadActivity } from '../activity.ts'
 import { buildPlan, pool, pruneBeforePlan, type Run, realRun } from './plan.ts'
@@ -310,6 +310,44 @@ describe('sessions plan: local facts', () => {
 		r.squash(1)
 		unit('guest', { status: 'exited', sharedWorktree: { root: wt, branch: 'feat/x' } })
 		expect(await unitOf('guest')).toMatchObject({ rule: '4c', result: 'close', prs: [] })
+	})
+
+	it("records cyberlegion's landed-idle candidates and orphan worktrees from its stale report, and nothing else from it", async () => {
+		const finding = (over: Partial<StaleFinding>): StaleFinding => ({
+			kind: 'landed-idle',
+			id: null,
+			handle: null,
+			worktree: null,
+			branch: null,
+			activity: 'unknown',
+			action: 'close',
+			reason: 'r',
+			...over,
+		})
+		const stale = [
+			finding({ id: 'a', handle: 'h-a', worktree: '/w/a', branch: 'feat/a', reason: 'pull request merged' }),
+			finding({ kind: 'exited', id: 'e', handle: 'h-e', action: 'prune' }),
+			finding({ kind: 'session-gone', id: 'g', handle: 'h-g', action: 'prune' }),
+			finding({
+				kind: 'orphan-worktree',
+				worktree: '/r.worktrees/o',
+				branch: 'feat/o',
+				action: 'remove',
+				reason: 'merged',
+			}),
+			finding({ kind: 'orphan-worktree', worktree: '/r.worktrees/d', action: 'keep', reason: 'uncommitted changes' }),
+		]
+		const p = await buildPlan({ store, caller, callerMux: 'herdr', run, activity, stale })
+		expect(p.stale).toEqual({
+			candidates: [{ id: 'a', handle: 'h-a', action: 'close', reason: 'pull request merged' }],
+			unheld: [
+				{ worktree: '/r.worktrees/o', branch: 'feat/o', action: 'remove', reason: 'merged' },
+				{ worktree: '/r.worktrees/d', action: 'keep', reason: 'uncommitted changes' },
+			],
+		})
+		const failed = await buildPlan({ store, caller, callerMux: 'herdr', run, activity, stale: { error: 'boom' } })
+		expect(failed).toMatchObject({ staleError: 'boom' })
+		expect(failed.stale).toBeUndefined()
 	})
 
 	it("records each live unit's activity from cyberlegion, on any multiplexer or none", async () => {

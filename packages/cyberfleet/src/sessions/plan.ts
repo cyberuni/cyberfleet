@@ -7,7 +7,17 @@
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { type Activity, type AgentRecord, type IdContext, landedWorktrees, prune, type Store } from 'cyberlegion'
+import {
+	type Activity,
+	type AgentRecord,
+	findStale,
+	type IdContext,
+	landedWorktrees,
+	prune,
+	type StaleAction,
+	type StaleFinding,
+	type Store,
+} from 'cyberlegion'
 import { activityReader, type ReadActivity } from '../activity.ts'
 import {
 	classify,
@@ -84,6 +94,10 @@ export interface Plan {
 	/** The exited records cyberlegion's `unit prune` deleted just before this plan read the fleet:
 	 * each left nothing on disk to close. Absent from plans written before cyberlegion 2.0.0. */
 	pruned?: PrunedUnit[]
+	/** What cyberlegion's stale report (`findStale`) offered this sweep. Absent when it was not read. */
+	stale?: StaleReport
+	/** Why the stale report could not be read; the sweep runs on its own rules without it. */
+	staleError?: string
 	units: UnitPlan[]
 }
 
@@ -92,12 +106,26 @@ export interface PrunedUnit {
 	handle: string
 }
 
+/**
+ * The part of cyberlegion's stale report the sweep uses. `candidates` are its `landed-idle` units:
+ * live, with their own worktree's work landed. They are candidates only: the rule table still decides
+ * each unit, and a candidate it keeps stays kept. `unheld` are its `orphan-worktree` findings: linked
+ * worktrees under `<repo>.worktrees/` that no unit record names. No unit owns them, so no close
+ * reaches them, and the sweep removes none.
+ */
+export interface StaleReport {
+	candidates: { id: string; handle: string; action: StaleAction; reason: string }[]
+	unheld: { worktree: string; branch?: string; action: StaleAction; reason: string }[]
+}
+
 export interface PlanInput {
 	store: Store
 	caller: { id: string; handle: string }
 	callerMux: string
 	/** What `unit prune` deleted before this plan, recorded so the Council sees it. */
 	pruned?: PrunedUnit[]
+	/** cyberlegion's stale report (`staleBeforePlan`), or why it could not be read. */
+	stale?: StaleFinding[] | { error: string }
 	run?: Run
 	/** Reads each session's activity. Defaults to cyberlegion's sources for this process. */
 	activity?: ReadActivity
@@ -339,7 +367,38 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
 		createdAt: new Date(now()).toISOString(),
 		caller: { ...caller, mux: callerMux },
 		pruned: input.pruned ?? [],
+		...staleOf(input.stale),
 		units,
+	}
+}
+
+function staleOf(stale: PlanInput['stale']): Pick<Plan, 'stale' | 'staleError'> {
+	if (!stale) return {}
+	if (!Array.isArray(stale)) return { staleError: stale.error }
+	const report: StaleReport = { candidates: [], unheld: [] }
+	for (const f of stale) {
+		if (f.kind === 'landed-idle' && f.id)
+			report.candidates.push({ id: f.id, handle: f.handle ?? f.id, action: f.action, reason: f.reason })
+		if (f.kind === 'orphan-worktree' && f.worktree)
+			report.unheld.push({
+				worktree: f.worktree,
+				...(f.branch ? { branch: f.branch } : {}),
+				action: f.action,
+				reason: f.reason,
+			})
+	}
+	return { stale: report }
+}
+
+/**
+ * Read cyberlegion's stale report for the plan. Read-only: it closes, prunes, and removes nothing.
+ * A failure is recorded, not thrown, since the sweep's own rules decide without it.
+ */
+export async function staleBeforePlan(ctx: IdContext): Promise<StaleFinding[] | { error: string }> {
+	try {
+		return await findStale(ctx)
+	} catch (err) {
+		return { error: err instanceof Error ? err.message : String(err) }
 	}
 }
 

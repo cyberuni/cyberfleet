@@ -76,6 +76,19 @@ one. The keep group is shown by reason with its counts. Last, name the `pruned` 
 units that `unit prune` deleted before the plan, since they left nothing on disk to close. They are
 in no group and need no answer.
 
+Then show the two lists the summary takes from cyberlegion's stale report:
+
+- **landed-idle candidates**: live units whose own worktree's work has landed, each with the
+  verdict the rules gave it. The rules decide, not the report: a candidate in close is already in
+  the first question, and a candidate the rules keep stays kept, with the rule's reason shown.
+- **worktrees nothing holds**: linked worktrees under `<repo>.worktrees/` that no unit record
+  names. The summary lists the ones the report marks `remove`, with its reason, and counts the
+  rest by why they must stay (uncommitted changes, commits on no remote, work not landed). No unit
+  owns them, so no close touches them. List them for the Council to remove by hand; they need no
+  answer here.
+
+If the summary says `stale report: unavailable`, say so in one line. The groups stand without it.
+
 ## 3. Ask two questions
 
 Ask in this order:
@@ -114,4 +127,6 @@ Count the `pruned` records apart, never in the closed count.
 - Never close a unit the Council did not confirm, and never read a yes to the first question as
   covering the ask group.
 - Never run `cyberfleet pod retire`. A pod's record belongs to its Captain, who retires it.
+- Never remove a worktree, including one listed under worktrees nothing holds. The sweep closes
+  units; a worktree no unit holds is the Council's to remove.
 - Never mail a unit, type into a pane, or read a pane's screen. `sessions ask` is the only contact.
