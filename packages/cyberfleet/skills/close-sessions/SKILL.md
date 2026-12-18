@@ -20,6 +20,9 @@ costs a pane. So:
 
 - Only the Council confirms a close. The plan proposes; nothing closes without the Council's answer.
 - Mechanical evidence decides first. A unit's own answer can only keep it, never close it.
+- A unit whose session reads `working` or `blocked` is never closed: `ask` keeps it without asking,
+  and `close` refuses it if it turned busy since. Activity comes from cyberlegion on any multiplexer,
+  or none for a Claude Code session. `unknown` means nothing reported it; it is not idle.
 - The sweep acts only on units in the caller's multiplexer. Another session may resume the rest.
 - A seat on a project's main checkout (Captain, Coordinator, Operator, the Council's desk) can close,
   but closing it never touches the checkout.
@@ -64,8 +67,8 @@ run: say so and stop, since a live unit that was not asked cannot be closed.
 Open with the `scope` line: live sessions and exited records, never summed into one figure.
 
 Then show the three groups from the summary: **close**, **ask**, then **keep**, each with live
-sessions before exited records. Each close and ask row gives the id, handle, branch, reason, and pull
-requests. Handles are not unique, so the id is what identifies a unit. Mark a seat as a seat, and say
+sessions before exited records. Each close and ask row gives the id, handle, activity, branch, reason, and
+pull requests. Handles are not unique, so the id is what identifies a unit. Mark a seat as a seat, and say
 that closing it leaves its checkout untouched. Likewise, say that closing a unit with a `shared`
 worktree leaves that worktree untouched. Under each ask row, show its `evidence` lines: unread
 mail, `+` commits not on the default branch, or leftover files, with the "N more" line when there is

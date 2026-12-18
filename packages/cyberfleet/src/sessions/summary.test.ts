@@ -25,7 +25,7 @@ const plan: Plan = {
 		u('t', { rule: '3', result: 'keep', reason: 'out of scope', live: false }),
 		u('x', { live: false, prs: [4] }),
 		u('y', {}),
-		u('s', { rule: '8d', seat: true, reason: 'seat finished' }),
+		u('s', { rule: '8d', seat: true, reason: 'seat finished', activity: 'idle' }),
 		u('a', {
 			rule: '13',
 			result: 'ask',
@@ -96,12 +96,18 @@ describe('sessions summary', () => {
 		expect(summarize({ ...plan, askedAt: 'now' }, '/tmp/plan.json').next).toBeUndefined()
 	})
 
-	it('prints the groups as toon, marking seats, shared worktrees, and pull requests', () => {
+	it("gives each live row its session's activity, and none for an exited record", () => {
+		expect(s.close.find((r) => r.id === 's')?.activity).toBe('idle')
+		expect(s.close.find((r) => r.id === 'x')?.activity).toBeUndefined()
+	})
+
+	it('prints the groups as toon, marking activity, seats, shared worktrees, and pull requests', () => {
 		const text = summaryToon(s)
 		expect(text).toContain('scope: 3 live sessions, 4 exited records')
-		expect(text).toContain('  s,h-s,live,seat,-,-,8d,seat finished,-')
-		expect(text).toContain('  x,h-x,exited,,-,-,15,work landed,#4')
-		expect(text).toContain('  g,h-g,exited,,-,/wt/owner,4c,"no worktree, session ended",-')
+		expect(text).toContain('  s,h-s,live,idle,seat,-,-,8d,seat finished,-')
+		expect(text).toContain('  y,h-y,live,-,,-,-,15,work landed,-')
+		expect(text).toContain('  x,h-x,exited,-,,-,-,15,work landed,#4')
+		expect(text).toContain('  g,h-g,exited,-,,-,/wt/owner,4c,"no worktree, session ended",-')
 		expect(text).toContain('close: 4 (2 live, 2 exited)')
 		expect(text).toContain('pruned: 1 exited records deleted by unit prune')
 		expect(text).toContain('  p1,h-p1')

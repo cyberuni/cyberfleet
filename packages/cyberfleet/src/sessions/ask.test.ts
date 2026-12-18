@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type AgentRecord, FileStore, inbox, send } from 'cyberlegion'
+import { type Activity, type AgentRecord, FileStore, inbox, send } from 'cyberlegion'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { activityReader, type ReadActivity } from '../activity.ts'
 import { askUnits, readAnswer } from './ask.ts'
-import type { Plan, Run, UnitPlan } from './plan.ts'
+import type { Plan, UnitPlan } from './plan.ts'
 
 // `sessions ask` against a real hub. Time is a fake clock that `sleep` advances, and each tick lets
 // the scripted units read their question and reply on its thread, as a live unit would.
@@ -17,24 +18,25 @@ let replies: Record<string, string | undefined>
 const caller = { id: 'self0000', handle: 'council', mux: 'herdr' }
 const now = () => t
 
-function record(id: string, pane = `p-${id}`): AgentRecord {
+function record(id: string, over: Partial<AgentRecord> = {}): AgentRecord {
 	const ts = new Date(0).toISOString()
 	const rec: AgentRecord = {
 		id,
 		handle: `h-${id}`,
 		harness: 'claude',
 		cwd: work,
-		pane: { mux: 'herdr', id: pane },
+		pane: { mux: 'herdr', id: `p-${id}` },
 		status: 'active',
 		createdAt: ts,
 		lastSeen: ts,
+		...over,
 	}
 	store.putAgent(rec)
 	return rec
 }
 
-function planned(id: string, over: Partial<UnitPlan> = {}): UnitPlan {
-	record(id)
+function planned(id: string, over: Partial<UnitPlan> = {}, rec: Partial<AgentRecord> = {}): UnitPlan {
+	record(id, rec)
 	return {
 		id,
 		handle: `h-${id}`,
@@ -63,11 +65,13 @@ const sleep = async (ms: number) => {
 	t += ms
 	respond()
 }
-const noHerdr: Run = async () => ({ ok: false, stdout: '' })
+/** Each unit's activity, by id; a unit not listed reads `unknown`. */
+let activities: Map<string, Activity>
+const table: ReadActivity = () => (u) => activities.get(u.id) ?? 'unknown'
 
-const ask = (units: UnitPlan[], run: Run = noHerdr) => {
+const ask = (units: UnitPlan[], activity: ReadActivity = table) => {
 	const plan: Plan = { version: 1, createdAt: '', caller, units }
-	return askUnits({ store, plan, run, now, sleep, budgetMs: 120_000 })
+	return askUnits({ store, plan, activity, now, sleep, budgetMs: 120_000 })
 }
 
 beforeEach(() => {
@@ -75,6 +79,7 @@ beforeEach(() => {
 	store = new FileStore(join(work, 'hub'))
 	t = 1_000_000
 	replies = {}
+	activities = new Map()
 	record(caller.id)
 })
 afterEach(() => rmSync(work, { recursive: true, force: true }))
@@ -114,24 +119,52 @@ describe('sessions ask', () => {
 		expect(inbox({ store }, { meId: caller.id, unread: true })).toHaveLength(0)
 	})
 
-	it('keeps a unit herdr shows working or blocked without asking it', async () => {
-		const herdr: Run = async () => ({
-			ok: true,
-			stdout: JSON.stringify({
-				result: {
-					panes: [
-						{ pane_id: 'p-w', agent_status: 'working' },
-						{ pane_id: 'p-b', agent_status: 'blocked' },
-					],
-				},
-			}),
-		})
-		const p = await ask([planned('w'), planned('b')], herdr)
-		expect(p.units.map((u) => [u.result, u.reason])).toEqual([
-			['keep', 'working'],
-			['keep', 'working'],
+	it('keeps a unit whose session reads working or blocked without asking it', async () => {
+		activities.set('w', 'working')
+		activities.set('b', 'blocked')
+		const p = await ask([planned('w'), planned('b')])
+		expect(p.units.map((u) => [u.result, u.reason, u.activity])).toEqual([
+			['keep', 'working', 'working'],
+			['keep', 'blocked', 'blocked'],
 		])
 		expect(inbox({ store }, { meId: 'w' })).toHaveLength(0)
+		expect(inbox({ store }, { meId: 'b' })).toHaveLength(0)
+	})
+
+	it('reads activity fresh, so a unit the plan saw idle but now works is kept', async () => {
+		activities.set('u', 'working')
+		const p = await ask([planned('u', { activity: 'idle' })])
+		expect(p.units[0]).toMatchObject({ result: 'keep', reason: 'working', activity: 'working' })
+	})
+
+	it('asks an idle, done, or unknown unit: none of them is evidence the work is finished', async () => {
+		activities.set('i', 'idle')
+		activities.set('d', 'done')
+		replies.i = 'DONE'
+		replies.d = 'DONE'
+		replies.x = 'DONE'
+		const p = await ask([planned('i'), planned('d'), planned('x')])
+		expect(p.units.map((u) => [u.id, u.result, u.activity])).toEqual([
+			['i', 'close', 'idle'],
+			['d', 'close', 'done'],
+			['x', 'close', 'unknown'],
+		])
+		for (const id of ['i', 'd', 'x']) expect(inbox({ store }, { meId: id })).toHaveLength(1)
+	})
+
+	it('keeps a Claude unit on tmux that its own session file shows busy, with no multiplexer status', async () => {
+		const config = join(work, 'claude')
+		mkdirSync(join(config, 'sessions'), { recursive: true })
+		writeFileSync(
+			join(config, 'sessions', `${process.pid}.json`),
+			JSON.stringify({ sessionId: 'conv-t', pid: process.pid, status: 'busy' }),
+		)
+		const p = await ask(
+			[planned('t', {}, { pane: { mux: 'tmux', id: '%1' }, conversation: 'conv-t' })],
+			activityReader({ env: { CLAUDE_CONFIG_DIR: config }, exec: () => null }),
+		)
+		expect(p.units[0]).toMatchObject({ result: 'keep', reason: 'working', activity: 'working' })
+		expect(inbox({ store }, { meId: 't' })).toHaveLength(0)
 	})
 
 	it('never asks an exited unit, an ask-group unit, or a keep-group unit, and never moves one to close', async () => {

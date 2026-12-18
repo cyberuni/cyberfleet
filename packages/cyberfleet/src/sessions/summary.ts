@@ -2,7 +2,7 @@
 // evidence the Council decides on, and the keep group counted by reason. The full per-unit record
 // stays in the plan file.
 
-import { toonList, toonObject } from 'cyberlegion'
+import { type Activity, toonList, toonObject } from 'cyberlegion'
 import type { Closed, CloseOutcome, Refused } from './close.ts'
 import type { Plan, PrunedUnit, UnitPlan } from './plan.ts'
 
@@ -13,6 +13,8 @@ interface Row {
 	id: string
 	handle: string
 	live: boolean
+	/** The live unit's session activity as last read; absent for an exited record. */
+	activity?: Activity
 	seat: boolean
 	branch?: string
 	/** The root of a worktree the unit works in but does not own; closing it never touches that. */
@@ -43,6 +45,7 @@ const row = (u: UnitPlan): Row => ({
 	id: u.id,
 	handle: u.handle,
 	live: u.live,
+	...(u.activity ? { activity: u.activity } : {}),
 	seat: u.seat,
 	...(u.branch ? { branch: u.branch } : {}),
 	...(u.shared ? { shared: u.shared.root } : {}),
@@ -103,6 +106,7 @@ const rowFields = [
 	{ key: 'id', get: (r: Row) => r.id },
 	{ key: 'handle', get: (r: Row) => r.handle },
 	{ key: 'live', get: (r: Row) => (r.live ? 'live' : 'exited') },
+	{ key: 'activity', get: (r: Row) => r.activity ?? '-' },
 	{ key: 'seat', get: (r: Row) => (r.seat ? 'seat' : '') },
 	{ key: 'branch', get: (r: Row) => r.branch ?? '-' },
 	{ key: 'shared', get: (r: Row) => r.shared ?? '-' },

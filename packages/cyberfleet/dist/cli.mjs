@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import fs, { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fs, { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path, { basename, dirname, isAbsolute, join, posix, resolve, sep, win32 } from "node:path";
 import { EventEmitter } from "node:events";
@@ -11746,6 +11746,132 @@ function probeProcess(pid) {
 		return err.code === "ESRCH" ? "dead" : "unknown";
 	}
 }
+const ACTIVITIES = /* @__PURE__ */ new Set([
+	"working",
+	"idle",
+	"blocked",
+	"done",
+	"unknown"
+]);
+/** Claude Code's own `status` word for a session, as an activity. */
+const CLAUDE_STATUS = {
+	busy: "working",
+	waiting: "blocked",
+	idle: "idle"
+};
+/**
+* Read every activity source the given units can be answered from:
+*
+* - **Claude Code's session files** (`$CLAUDE_CONFIG_DIR/sessions/<pid>.json`, else
+*   `~/.claude/sessions`): its own `status` (`busy`, `waiting`, `idle`), matched to a unit by the
+*   conversation the unit records. Needs no multiplexer. A file counts only while its process is
+*   the one that wrote it: same pid namespace, the pid alive, and the process start time the file
+*   records equal to the pid's own, since files outlive their sessions and pids are reused.
+* - **herdr's per-pane agent status** (`herdr pane list`), which herdr keeps for every harness it
+*   integrates with, Codex and Cursor included. Matched by the unit's terminal id, so a moved pane
+*   still answers, else by pane id.
+* - **A multiplexer feed through cyber-mux** (`LivePane.agentStatus`), for any other multiplexer a
+*   unit's pane is on. tmux has no feed, so a tmux pane reports nothing.
+*
+* A multiplexer is asked only when one of the units has a pane on it.
+*/
+function readActivity(ctx, units) {
+	const exec = ctx.exec ?? realExec;
+	const env = ctx.env ?? process.env;
+	const muxes = new Set(units.map((u) => u.pane?.mux).filter((m) => m !== void 0));
+	const herdrTerminals = /* @__PURE__ */ new Map();
+	const herdrByPane = /* @__PURE__ */ new Map();
+	if (muxes.has("herdr")) for (const p of herdrPanes(exec)) {
+		const activity = asActivity(p.agentStatus);
+		if (!activity) continue;
+		herdrTerminals.set(p.terminal, activity);
+		herdrByPane.set(p.pane, activity);
+	}
+	const panes = /* @__PURE__ */ new Map();
+	if (muxes.has("tmux")) for (const p of tmuxMuxAdapter$1.listPanes(exec)) {
+		const activity = asActivity(p.agentStatus);
+		if (activity) panes.set(`tmux:${p.id}`, activity);
+	}
+	return {
+		claude: claudeSessions(env),
+		herdrTerminals,
+		herdrPanes: herdrByPane,
+		panes
+	};
+}
+/**
+* One unit's activity. The harness's own word comes first: a Claude Code session file for the unit's
+* conversation. Then the multiplexer's feed for the unit's pane. `unknown` when neither reports it.
+*/
+function activityOf(unit, read) {
+	const own = unit.conversation ? read.claude.get(unit.conversation) : void 0;
+	if (own) return own;
+	const pane = unit.pane;
+	if (!pane) return "unknown";
+	if (pane.mux === "herdr") return (pane.terminal ? read.herdrTerminals.get(pane.terminal) : read.herdrPanes.get(pane.id)) ?? "unknown";
+	return read.panes.get(`${pane.mux}:${pane.id}`) ?? "unknown";
+}
+function asActivity(value) {
+	return value && ACTIVITIES.has(value) ? value : void 0;
+}
+/** The live Claude Code sessions' activity by conversation; the newest status wins a tie. */
+function claudeSessions(env) {
+	const dir = join(env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), ".claude"), "sessions");
+	let files;
+	try {
+		files = readdirSync(dir).filter((f) => f.endsWith(".json"));
+	} catch {
+		return /* @__PURE__ */ new Map();
+	}
+	const ns = ownPidNamespace();
+	const newest = /* @__PURE__ */ new Map();
+	for (const file of files) {
+		const s = readJson$1(join(dir, file));
+		if (!s || typeof s.sessionId !== "string" || typeof s.pid !== "number" || typeof s.status !== "string") continue;
+		if (ns && typeof s.pidDomain === "string" && !s.pidDomain.endsWith(ns)) continue;
+		if (!sameProcess(s.pid, s.procStart)) continue;
+		const activity = CLAUDE_STATUS[s.status] ?? "unknown";
+		const at = typeof s.statusUpdatedAt === "number" ? s.statusUpdatedAt : 0;
+		const seen = newest.get(s.sessionId);
+		if (!seen || at > seen.at) newest.set(s.sessionId, {
+			activity,
+			at
+		});
+	}
+	return new Map([...newest].map(([id, { activity }]) => [id, activity]));
+}
+function readJson$1(path) {
+	try {
+		const value = JSON.parse(readFileSync(path, "utf8"));
+		return value && typeof value === "object" ? value : void 0;
+	} catch {
+		return;
+	}
+}
+/** This process's pid namespace (`pid:[<inode>]`), the scope a recorded pid means anything in.
+* Undefined where /proc does not say. */
+function ownPidNamespace() {
+	try {
+		return readlinkSync("/proc/self/ns/pid");
+	} catch {
+		return;
+	}
+}
+/**
+* Whether `pid` is still the process that recorded `procStart`: alive (or unsignalable, which is not
+* proof of death), and, where /proc gives the start time, started when the file says.
+*/
+function sameProcess(pid, procStart) {
+	if (probeProcess(pid) === "dead") return false;
+	if (typeof procStart !== "string" && typeof procStart !== "number") return true;
+	let stat;
+	try {
+		stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+	} catch {
+		return true;
+	}
+	return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] === String(procStart);
+}
 /**
 * Backend selection via cyber-mux's two-mode mux probe, normalized through the transitional
 * `$CYBERLEGION_MUX*` → `$CYBER_MUX*` env seam (`mux-env.ts`) — tmux/herdr map to their existing
@@ -19812,6 +19938,116 @@ function buildMissionRow(agentsRoot, agent) {
 function buildMissions(agentsRoot, agents) {
 	return agents.map((a) => buildMissionRow(agentsRoot, a));
 }
+// src/activity.ts
+/** The reader over cyberlegion's sources; `env` and `exec` default to the process's own. */
+function activityReader(ctx = {}) {
+	return (units) => {
+		const read = readActivity(ctx, units);
+		return (unit) => activityOf(unit, read);
+	};
+}
+/**
+* Whether a session may still be mid-work, so nothing may close it: `working` (mid-turn) or
+* `blocked` (waiting on a person). `unknown` is not idle either, but it claims nothing, so it does
+* not keep a unit by itself; the unit's own answer and the mechanical evidence still decide.
+*/
+function busy(activity) {
+	return activity === "working" || activity === "blocked";
+}
+// src/sessions/ask.ts
+const ASK_BUDGET_MS = 12e4;
+/** Read a reply body: `DONE`, `UNFINISHED: <reason>`, or anything else. */
+function readAnswer(body) {
+	const text = body.trim();
+	if (/^DONE\.?$/i.test(text)) return { kind: "done" };
+	const m = /^UNFINISHED:\s*([\s\S]*)$/i.exec(text);
+	if (m) return {
+		kind: "unfinished",
+		reason: (m[1] ?? "").trim() || "(no reason given)"
+	};
+	return {
+		kind: "none",
+		reason: `unrecognized reply: ${text.slice(0, 200)}`
+	};
+}
+function keep(u, reason, answer) {
+	u.result = "keep";
+	u.reason = reason;
+	u.answer = answer;
+}
+async function askUnits(input) {
+	const { store, plan } = input;
+	const now = input.now ?? Date.now;
+	const budget = input.budgetMs ?? 12e4;
+	const ctx = {
+		store,
+		now
+	};
+	const caller = plan.caller;
+	const targets = plan.units.filter((u) => u.live && u.result === "close" && !u.answer);
+	const records = /* @__PURE__ */ new Map();
+	for (const u of targets) {
+		const rec = store.getAgent(u.id);
+		if (rec) records.set(u.id, rec);
+	}
+	const activityOf = (input.activity ?? activityReader())([...records.values()]);
+	const asked = [];
+	for (const u of targets) {
+		const rec = records.get(u.id);
+		if (rec) u.activity = activityOf(rec);
+		if (busy(u.activity)) {
+			keep(u, u.activity, {
+				kind: "none",
+				reason: `session is ${u.activity}, not asked`
+			});
+			continue;
+		}
+		const thread = `close-${u.id}-${now()}`;
+		send(ctx, {
+			fromId: caller.id,
+			to: u.id,
+			thread,
+			subject: "Closing?",
+			body: `Do you have unfinished work? Reply with: cyberlegion mail send --to ${caller.id} --thread ${thread} --body 'DONE' (or --body 'UNFINISHED: <reason>')`
+		});
+		asked.push({
+			u,
+			thread
+		});
+	}
+	const deadline = now() + budget;
+	await Promise.all(asked.map(async ({ u, thread }) => {
+		for (;;) {
+			const remaining = deadline - now();
+			if (remaining <= 0) return keep(u, "no answer", {
+				kind: "none",
+				reason: "no reply in time"
+			});
+			const out = await awaitReply(ctx, {
+				meId: caller.id,
+				thread,
+				from: u.id,
+				timeoutMs: remaining,
+				now,
+				...input.sleep ? { sleep: input.sleep } : {}
+			});
+			if (out.kind === "waiting") continue;
+			if (out.kind === "timed-out") return keep(u, "no answer", {
+				kind: "none",
+				reason: "no reply in time"
+			});
+			const answer = readAnswer(out.message.body);
+			if (answer?.kind === "done") {
+				u.answer = answer;
+				return;
+			}
+			if (answer?.kind === "unfinished") return keep(u, `unit reports unfinished work: ${answer.reason}`, answer);
+			return keep(u, "no answer", answer);
+		}
+	}));
+	plan.askedAt = new Date(now()).toISOString();
+	return plan;
+}
 // src/sessions/classify.ts
 /** The marker cyberlegion stamps into every worktree it spawns; `unit close` sets it aside too. */
 const MARKER = "?? .agents/cyberlegion/config.json";
@@ -19927,19 +20163,6 @@ function unreadOf(store, id) {
 		...m.blocked ? { blocked: true } : {}
 	}));
 }
-/** herdr's `agent_status` per pane id, from one `herdr pane list`. */
-async function herdrStatuses(run) {
-	const out = await run("herdr", ["pane", "list"]);
-	const map = /* @__PURE__ */ new Map();
-	if (!out.ok) return map;
-	try {
-		const panes = JSON.parse(out.stdout)?.result?.panes;
-		if (Array.isArray(panes)) {
-			for (const p of panes) if (typeof p?.pane_id === "string" && typeof p.agent_status === "string") map.set(p.pane_id, p.agent_status);
-		}
-	} catch {}
-	return map;
-}
 async function status(run, root) {
 	const r = await run("git", [
 		"-C",
@@ -20043,7 +20266,8 @@ async function buildPlan(input) {
 	const limit = input.concurrency ?? 8;
 	const now = input.now ?? Date.now;
 	const { store, caller, callerMux } = input;
-	const located = await pool(store.listAgents(), limit, async (rec) => {
+	const records = store.listAgents();
+	const located = await pool(records, limit, async (rec) => {
 		const mux = paneMux(rec);
 		const facts = {
 			self: rec.id === caller.id,
@@ -20199,11 +20423,9 @@ async function buildPlan(input) {
 		facts.repo = repo;
 		Object.assign(facts, await landedOf(run, root, branch, repo, facts.live));
 	});
-	const statuses = callerMux === "herdr" ? await herdrStatuses(run) : /* @__PURE__ */ new Map();
+	const activityOf = (input.activity ?? activityReader())(records.filter((r) => r.status !== "exited"));
 	const units = await pool(located, limit, async ({ rec, facts }) => {
 		const verdict = classify(facts);
-		const pane = rec.pane?.id;
-		const agentStatus = facts.live && pane ? statuses.get(pane) : void 0;
 		return {
 			id: rec.id,
 			handle: rec.handle,
@@ -20217,7 +20439,7 @@ async function buildPlan(input) {
 				...rec.sharedWorktree.owner ? { owner: rec.sharedWorktree.owner } : {}
 			} } : {},
 			...verdict,
-			...agentStatus ? { agentStatus } : {},
+			...facts.live ? { activity: activityOf(rec) } : {},
 			snapshot: await snapshotOf(run, rec)
 		};
 	});
@@ -20253,97 +20475,6 @@ function readPlan(path) {
 	if (plan?.version !== 1 || !Array.isArray(plan.units)) throw new Error(`${path} is not a cyberfleet sessions plan`);
 	return plan;
 }
-// src/sessions/ask.ts
-const ASK_BUDGET_MS = 12e4;
-/** Read a reply body: `DONE`, `UNFINISHED: <reason>`, or anything else. */
-function readAnswer(body) {
-	const text = body.trim();
-	if (/^DONE\.?$/i.test(text)) return { kind: "done" };
-	const m = /^UNFINISHED:\s*([\s\S]*)$/i.exec(text);
-	if (m) return {
-		kind: "unfinished",
-		reason: (m[1] ?? "").trim() || "(no reason given)"
-	};
-	return {
-		kind: "none",
-		reason: `unrecognized reply: ${text.slice(0, 200)}`
-	};
-}
-function keep(u, reason, answer) {
-	u.result = "keep";
-	u.reason = reason;
-	u.answer = answer;
-}
-async function askUnits(input) {
-	const { store, plan } = input;
-	const now = input.now ?? Date.now;
-	const run = input.run ?? realRun;
-	const budget = input.budgetMs ?? 12e4;
-	const ctx = {
-		store,
-		now
-	};
-	const caller = plan.caller;
-	const targets = plan.units.filter((u) => u.live && u.result === "close" && !u.answer);
-	const statuses = caller.mux === "herdr" ? await herdrStatuses(run) : /* @__PURE__ */ new Map();
-	const asked = [];
-	for (const u of targets) {
-		const fresh = statuses.get(store.getAgent(u.id)?.pane?.id ?? "");
-		if (fresh) u.agentStatus = fresh;
-		const status = u.agentStatus;
-		if (status === "working" || status === "blocked") {
-			keep(u, "working", {
-				kind: "none",
-				reason: `pane is ${status}, not asked`
-			});
-			continue;
-		}
-		const thread = `close-${u.id}-${now()}`;
-		send(ctx, {
-			fromId: caller.id,
-			to: u.id,
-			thread,
-			subject: "Closing?",
-			body: `Do you have unfinished work? Reply with: cyberlegion mail send --to ${caller.id} --thread ${thread} --body 'DONE' (or --body 'UNFINISHED: <reason>')`
-		});
-		asked.push({
-			u,
-			thread
-		});
-	}
-	const deadline = now() + budget;
-	await Promise.all(asked.map(async ({ u, thread }) => {
-		for (;;) {
-			const remaining = deadline - now();
-			if (remaining <= 0) return keep(u, "no answer", {
-				kind: "none",
-				reason: "no reply in time"
-			});
-			const out = await awaitReply(ctx, {
-				meId: caller.id,
-				thread,
-				from: u.id,
-				timeoutMs: remaining,
-				now,
-				...input.sleep ? { sleep: input.sleep } : {}
-			});
-			if (out.kind === "waiting") continue;
-			if (out.kind === "timed-out") return keep(u, "no answer", {
-				kind: "none",
-				reason: "no reply in time"
-			});
-			const answer = readAnswer(out.message.body);
-			if (answer?.kind === "done") {
-				u.answer = answer;
-				return;
-			}
-			if (answer?.kind === "unfinished") return keep(u, `unit reports unfinished work: ${answer.reason}`, answer);
-			return keep(u, "no answer", answer);
-		}
-	}));
-	plan.askedAt = new Date(now()).toISOString();
-	return plan;
-}
 // src/sessions/close.ts
 function changed(was, now) {
 	const diff = [];
@@ -20375,6 +20506,11 @@ async function closeUnits(input) {
 	});
 	const byId = new Map(plan.units.map((u) => [u.id, u]));
 	const ids = [...new Set(input.ids)];
+	const records = ids.flatMap((id) => {
+		const rec = ctx.store.getAgent(id);
+		return rec && rec.status !== "exited" ? [rec] : [];
+	});
+	const activityOf = (input.activity ?? activityReader(ctx))(records);
 	const forced = new Set(input.force);
 	const out = {
 		closed: [],
@@ -20409,6 +20545,15 @@ async function closeUnits(input) {
 				id,
 				handle: u.handle,
 				reason: "no longer registered"
+			});
+			continue;
+		}
+		const activity = rec.status !== "exited" ? activityOf(rec) : void 0;
+		if (busy(activity)) {
+			out.refused.push({
+				id,
+				handle: u.handle,
+				reason: `session is ${activity} now`
 			});
 			continue;
 		}
@@ -20451,6 +20596,7 @@ const row = (u) => ({
 	id: u.id,
 	handle: u.handle,
 	live: u.live,
+	...u.activity ? { activity: u.activity } : {},
 	seat: u.seat,
 	...u.branch ? { branch: u.branch } : {},
 	...u.shared ? { shared: u.shared.root } : {},
@@ -20537,6 +20683,10 @@ const rowFields = [
 	{
 		key: "live",
 		get: (r) => r.live ? "live" : "exited"
+	},
+	{
+		key: "activity",
+		get: (r) => r.activity ?? "-"
 	},
 	{
 		key: "seat",

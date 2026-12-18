@@ -7,7 +7,8 @@
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { type AgentRecord, type IdContext, landedWorktrees, prune, type Store } from 'cyberlegion'
+import { type Activity, type AgentRecord, type IdContext, landedWorktrees, prune, type Store } from 'cyberlegion'
+import { activityReader, type ReadActivity } from '../activity.ts'
 import {
 	classify,
 	type MailItem,
@@ -65,8 +66,10 @@ export interface UnitPlan extends Verdict {
 	root?: string
 	/** The worktree the unit works in but does not own. Closing the unit never touches it. */
 	shared?: { root: string; branch?: string; owner?: string }
-	/** herdr's `agent_status` for the unit's pane, when the caller is on herdr. */
-	agentStatus?: string
+	/** What the live unit's session was doing when the plan read it (cyberlegion's activity):
+	 * `working`, `idle`, `blocked`, `done`, or `unknown` when no source reports it. Absent for an
+	 * exited unit. `sessions ask` and `sessions close` read it again rather than trust this one. */
+	activity?: Activity
 	/** The unit's answer to the step-4 question, once `sessions ask` ran. */
 	answer?: Answer
 	snapshot: Snapshot
@@ -96,6 +99,8 @@ export interface PlanInput {
 	/** What `unit prune` deleted before this plan, recorded so the Council sees it. */
 	pruned?: PrunedUnit[]
 	run?: Run
+	/** Reads each session's activity. Defaults to cyberlegion's sources for this process. */
+	activity?: ReadActivity
 	now?: () => number
 	concurrency?: number
 }
@@ -123,20 +128,6 @@ function unreadOf(store: Store, id: string): MailItem[] {
 		sentAt: m.sentAt,
 		...(m.blocked ? { blocked: true as const } : {}),
 	}))
-}
-
-/** herdr's `agent_status` per pane id, from one `herdr pane list`. */
-export async function herdrStatuses(run: Run): Promise<Map<string, string>> {
-	const out = await run('herdr', ['pane', 'list'])
-	const map = new Map<string, string>()
-	if (!out.ok) return map
-	try {
-		const panes = JSON.parse(out.stdout)?.result?.panes
-		if (Array.isArray(panes))
-			for (const p of panes)
-				if (typeof p?.pane_id === 'string' && typeof p.agent_status === 'string') map.set(p.pane_id, p.agent_status)
-	} catch {}
-	return map
 }
 
 async function status(run: Run, root: string): Promise<string[] | null> {
@@ -318,11 +309,9 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
 		Object.assign(facts, await landedOf(run, root, branch, repo, facts.live))
 	})
 
-	const statuses = callerMux === 'herdr' ? await herdrStatuses(run) : new Map<string, string>()
+	const activityOf = (input.activity ?? activityReader())(records.filter((r) => r.status !== 'exited'))
 	const units = await pool(located, limit, async ({ rec, facts }): Promise<UnitPlan> => {
 		const verdict = classify(facts)
-		const pane = rec.pane?.id
-		const agentStatus = facts.live && pane ? statuses.get(pane) : undefined
 		return {
 			id: rec.id,
 			handle: rec.handle,
@@ -340,7 +329,7 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
 					}
 				: {}),
 			...verdict,
-			...(agentStatus ? { agentStatus } : {}),
+			...(facts.live ? { activity: activityOf(rec) } : {}),
 			snapshot: await snapshotOf(run, rec),
 		}
 	})

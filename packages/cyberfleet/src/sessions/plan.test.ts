@@ -2,12 +2,13 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type AgentRecord, FileStore, type Message, send } from 'cyberlegion'
+import { type Activity, type AgentRecord, FileStore, type Message, send } from 'cyberlegion'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { ReadActivity } from '../activity.ts'
 import { buildPlan, pool, pruneBeforePlan, type Run, realRun } from './plan.ts'
 
-// The planner against real git repositories. Only `gh` and `herdr` are stubbed: `gh` answers from
-// the pull requests each test opens, and `herdr pane list` from a fixed pane table.
+// The planner against real git repositories. Only `gh` and the activity read are stubbed: `gh`
+// answers from the pull requests each test opens, and each session's activity from a fixed table.
 
 let work: string
 let store: FileStore
@@ -109,18 +110,21 @@ const run: Run = async (cmd, args, cwd) => {
 		return { ok: true, stdout: JSON.stringify(prs.get(primary) ?? []) }
 	}
 	if (cmd === 'gh' && args[0] === 'repo') return { ok: true, stdout: 'main\n' }
-	if (cmd === 'herdr')
-		return { ok: true, stdout: JSON.stringify({ result: { panes: [{ pane_id: 'p-busy', agent_status: 'working' }] } }) }
 	return realRun(cmd, args, cwd)
 }
 
-const plan = () => buildPlan({ store, caller, callerMux: 'herdr', run })
+/** Each unit's activity, by id; a unit not listed reads `unknown`. */
+let activities: Map<string, Activity>
+const activity: ReadActivity = () => (u) => activities.get(u.id) ?? 'unknown'
+
+const plan = () => buildPlan({ store, caller, callerMux: 'herdr', run, activity })
 const unitOf = async (id: string) => (await plan()).units.find((u) => u.id === id)
 
 beforeEach(() => {
 	work = mkdtempSync(join(tmpdir(), 'cf-sessions-'))
 	store = new FileStore(join(work, 'hub'))
 	prs = new Map()
+	activities = new Map()
 	calls = []
 	unit(caller.id, { handle: caller.handle })
 })
@@ -200,7 +204,14 @@ describe('sessions plan: rule 13 against the host', () => {
 
 describe('sessions plan: local facts', () => {
 	it('records the units unit prune deleted, by id and handle, and none when none were given', async () => {
-		const pruned = await buildPlan({ store, caller, callerMux: 'herdr', run, pruned: [{ id: 'p1', handle: 'h-p1' }] })
+		const pruned = await buildPlan({
+			store,
+			caller,
+			callerMux: 'herdr',
+			run,
+			activity,
+			pruned: [{ id: 'p1', handle: 'h-p1' }],
+		})
 		expect(pruned.pruned).toEqual([{ id: 'p1', handle: 'h-p1' }])
 		expect((await plan()).pruned).toEqual([])
 	})
@@ -301,9 +312,20 @@ describe('sessions plan: local facts', () => {
 		expect(await unitOf('guest')).toMatchObject({ rule: '4c', result: 'close', prs: [] })
 	})
 
-	it('records herdr agent_status for a live pane', async () => {
-		unit('busy', { pane: { mux: 'herdr', id: 'p-busy' } })
-		expect(await unitOf('busy')).toMatchObject({ agentStatus: 'working' })
+	it("records each live unit's activity from cyberlegion, on any multiplexer or none", async () => {
+		activities.set('busy', 'working')
+		activities.set('tmux', 'blocked')
+		unit('busy')
+		unit('tmux', { pane: { mux: 'tmux', id: '%9' } })
+		unit('bare', { pane: null })
+		unit('gone', { status: 'exited' })
+		const p = await plan()
+		const of = (id: string) => p.units.find((u) => u.id === id)
+		expect(of('busy')).toMatchObject({ activity: 'working' })
+		expect(of('tmux')).toMatchObject({ activity: 'blocked' })
+		expect(of('bare')).toMatchObject({ activity: 'unknown' })
+		expect(of('gone')?.activity).toBeUndefined()
+		expect(calls.some(([cmd]) => cmd === 'herdr')).toBe(false)
 	})
 
 	it('keeps units on another multiplexer and this session', async () => {

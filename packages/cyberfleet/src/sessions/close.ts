@@ -3,10 +3,11 @@
 // a keep-group unit never closes, a live close-group unit closes only after it answered DONE, a unit
 // that changed since the plan is refused, and `--force` (which discards leftover files) is accepted
 // only for an ask-group unit with leftover files in a worktree it owns, never for a seat or for a
-// unit that only shares a worktree (rule 4b). Pod records are the Captain's,
-// so this never retires one.
+// unit that only shares a worktree (rule 4b). A unit whose session reads working or blocked at close
+// time is refused, whatever it answered before. Pod records are the Captain's, so this never retires one.
 
 import { decommission, type IdContext } from 'cyberlegion'
+import { activityReader, busy, type ReadActivity } from '../activity.ts'
 import { type Plan, type Run, realRun, type Snapshot, snapshotOf, type UnitPlan } from './plan.ts'
 
 export interface CloseInput {
@@ -19,6 +20,8 @@ export interface CloseInput {
 	/** This session's id, which is never closed. */
 	selfId?: string
 	run?: Run
+	/** Reads each session's activity. Defaults to cyberlegion's sources, through `ctx`. */
+	activity?: ReadActivity
 	/** Close one unit. Defaults to cyberlegion's `unit close`. */
 	close?: (id: string, force: boolean) => Promise<void>
 }
@@ -76,6 +79,11 @@ export async function closeUnits(input: CloseInput): Promise<CloseOutcome> {
 		})
 	const byId = new Map(plan.units.map((u) => [u.id, u]))
 	const ids = [...new Set(input.ids)]
+	const records = ids.flatMap((id) => {
+		const rec = ctx.store.getAgent(id)
+		return rec && rec.status !== 'exited' ? [rec] : []
+	})
+	const activityOf = (input.activity ?? activityReader(ctx))(records)
 	const forced = new Set(input.force)
 	const out: CloseOutcome = { closed: [], refused: [] }
 
@@ -98,6 +106,11 @@ export async function closeUnits(input: CloseInput): Promise<CloseOutcome> {
 		const rec = ctx.store.getAgent(id)
 		if (!rec) {
 			out.refused.push({ id, handle: u.handle, reason: 'no longer registered' })
+			continue
+		}
+		const activity = rec.status !== 'exited' ? activityOf(rec) : undefined
+		if (busy(activity)) {
+			out.refused.push({ id, handle: u.handle, reason: `session is ${activity} now` })
 			continue
 		}
 		const diff = changed(u.snapshot, await snapshotOf(run, rec))
