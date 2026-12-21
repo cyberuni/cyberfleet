@@ -3043,7 +3043,7 @@ const harnessIds = [
 		format: "txt"
 	}
 ].map(({ extension }) => extension);
-// ../../node_modules/.pnpm/cyber-agentkit@2.27.0/node_modules/cyber-agentkit/dist/index.js
+// ../../node_modules/.pnpm/cyber-agentkit@2.29.0/node_modules/cyber-agentkit/dist/index.js
 const claudeUsage = {
 	event: "result",
 	tokens: "usage",
@@ -3602,6 +3602,22 @@ function installedHarnesses({ env = process.env, platform = process.platform } =
 	const grok = found.find((entry) => entry.harness === "grok");
 	return grok === void 0 ? found : found.filter((entry) => entry.harness !== "cursor" || !sameFile(entry.path, grok.path));
 }
+/** A section id: a letter, then letters, digits, and hyphens. */
+const idGrammar = "[A-Za-z][A-Za-z0-9-]*";
+/**
+* An entry id (instruction-model K13, R59): it starts with a letter, and `.` joins parts that are not empty, so `UC7.1` is
+* valid, and `UC.`, `.UC`, `a..b`, and `7.1` are not.
+*/
+const entryIdGrammar = "[A-Za-z][A-Za-z0-9-]*(?:\\.[A-Za-z0-9-]+)*";
+const name = idGrammar;
+/**
+* A namespace is a plugin's name, which may hold ASCII letters, digits, `_`, and `-`, and `.` between non-empty parts
+* (Codex's `validate_plugin_segment`, E-CODEX-P8). It never holds `:`, `/`, or whitespace.
+*/
+const namespacePattern = "[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*";
+new RegExp(`^(?:${namespacePattern}:)?(?:${name}/)*${entryIdGrammar}$`);
+new RegExp(`^(?:(${namespacePattern}):)?(${idGrammar})$`);
+new RegExp(`^(?:(${namespacePattern}):)?(${entryIdGrammar})$`);
 // ../../node_modules/.pnpm/cyber-mux@0.13.0/node_modules/cyber-mux/dist/backend-zYJ536sk.mjs
 const KNOWN_MUX$1 = [
 	"tmux",
@@ -9740,7 +9756,7 @@ function lastLines$1(text, n) {
 	const lines = text.split("\n");
 	return lines.slice(Math.max(0, lines.length - n)).join("\n");
 }
-// ../../node_modules/.pnpm/cyber-agentkit@2.27.0/node_modules/cyber-agentkit/dist/worktrees.js
+// ../../node_modules/.pnpm/cyber-agentkit@2.29.0/node_modules/cyber-agentkit/dist/worktrees.js
 /**
 * Whether a checkout has uncommitted changes, tracked or untracked, or `undefined` when git could not
 * say. `undefined` is not `false`: a caller deciding whether a worktree is safe to reuse must not read
@@ -10026,6 +10042,11 @@ function slotNumber(primaryRoot, worktreeRoot) {
 }
 /** The `library` value a lease reason carries. */
 const LEASE_LIBRARY = "cyber-agentkit";
+/**
+* The `library` value leases carried before the library was renamed to cyber-agentkit. Still read, so
+* a lock written then stays a lease that `release` can clear; never written.
+*/
+const LEGACY_LEASE_LIBRARY = "@cyberuni/agent-harness";
 /** The lease a lock reason records, or `undefined` when the lock is not this library's. */
 function parseLeaseReason(reason) {
 	if (!reason) return void 0;
@@ -10037,7 +10058,8 @@ function parseLeaseReason(reason) {
 	}
 	if (typeof value !== "object" || value === null) return void 0;
 	const { library, leaseId, holder } = value;
-	if (library !== "cyber-agentkit" || typeof leaseId !== "string" || typeof holder !== "string") return void 0;
+	if (library !== "cyber-agentkit" && library !== LEGACY_LEASE_LIBRARY) return void 0;
+	if (typeof leaseId !== "string" || typeof holder !== "string") return void 0;
 	return {
 		library,
 		leaseId,
