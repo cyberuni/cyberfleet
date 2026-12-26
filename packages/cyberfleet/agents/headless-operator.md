@@ -108,6 +108,11 @@ out the exact reply command, as the in-session Operator's does: `cyberlegion mai
 the same send with `--to operator` when the return handle resolves to no live unit, and never the
 harness's own messaging tool, which cannot reach cyberlegion handles.
 
+- **A spawn that exits non-zero has not started the pod.** No first message was sent; stderr says what
+  a person must do and prints a `then:` command. Hold the mission and batch a decision-request with
+  both, and leave the prompt and the printed `unit nudge` to that person. On `trust: exited` the pane
+  is a shell: put why it exited in the packet, run the printed `unit close`, and do not spawn that
+  mission again this tick.
 - **The model comes from one table.** Before each spawn, load **`model-tier-governance`** by name and
   pass the `--model <model> --effort <effort>` of its row for the mission's `model-tier` (read from
   the `modelTier` field `ready` emits). An unknown
@@ -159,7 +164,7 @@ the Operator's; the per-unit spawn mechanism is cyberlegion's.
 Every `cyberlegion …` command in this loop runs whichever CLI resolves below, resolved afresh in each
 session and again after any plugin reload. Never hardcode a versioned
 `~/.claude/plugins/cache/…/<version>/` path: a reload installs a new version beside the old one, and a
-remembered path keeps running the old CLI. The pin is `2.4.0`. Take the first rung that
+remembered path keeps running the old CLI. The pin is `2.5.0`. Take the first rung that
 resolves and whose `cyberlegion --version` is at or above it; skip a rung that reports an older
 version:
 
@@ -167,11 +172,11 @@ version:
 2. The installed cyberlegion plugin: read `~/.claude/plugins/installed_plugins.json` now, take the
    `installPath` of its `cyberlegion@<marketplace>` entry, and run `node
    <installPath>/bin/cyberlegion.mjs`.
-3. `npx -y cyberlegion@2.4.0`.
+3. `npx -y cyberlegion@2.5.0`.
 
 When no rung resolves, stop the tick and report it up the relay with the
 install hint: install the `cyberlegion` plugin beside this one, or `npm install -g
-cyberlegion@2.4.0`.
+cyberlegion@2.5.0`.
 
 ## Stateless per tick
 

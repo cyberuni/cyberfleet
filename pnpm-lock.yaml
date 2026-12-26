@@ -244,8 +244,8 @@ importers:
         specifier: ^0.14.0
         version: 0.14.0
       cyberlegion:
-        specifier: ^2.4.0
-        version: 2.4.0
+        specifier: ^2.5.0
+        version: 2.5.0
       tsdown:
         specifier: ^0.23.0
         version: 0.23.11(tsx@4.23.16)(typescript@7.1.2)
@@ -2170,8 +2170,8 @@ packages:
       clibuilder:
         optional: true
 
-  cyberlegion@2.4.0:
-    resolution: {integrity: sha512-nVowiiJulJDGcTQ3kV03SVDN9SfaycgFGpx34VS0RRkB0d9bCHCfcT8JYbM+T/S174I4hW1cYsPnCChFBJsF5g==}
+  cyberlegion@2.5.0:
+    resolution: {integrity: sha512-hIIedpO1P9Qyc5A4IF8kyiKVyxR58ebFf+wHjpUx3ATj2Mt0x+3JHD1geLxAfE9MQFbprwptGKuXwWH+tGcKNg==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -5285,7 +5285,7 @@ snapshots:
     dependencies:
       cyber-agentkit: 2.29.0
 
-  cyberlegion@2.4.0:
+  cyberlegion@2.5.0:
     dependencies:
       cyber-agentkit: 2.29.0
       cyber-mux: 0.13.0

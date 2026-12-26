@@ -64,6 +64,12 @@ connected wherever the Council invokes it, including inside a project an agent i
   names the fallback: if that handle resolves to no live unit, report to `operator` instead. Every
   spawn is Operator's, including parallel work on a project that is already a ship — Pod never
   spawns.
+- **A spawn that exits non-zero has not started the pod**, so never report it dispatched. When the
+  agent cannot take its first turn (a trust prompt or an unknown dialog left in the pane, or a harness
+  that exited), no first message was sent, and stderr says what a person must do and prints a `then:`
+  command. Tell the Council both. For a prompt or dialog, a person answers it in the pane, and then the
+  printed `unit nudge` runs. On `trust: exited`, read the pane for why, run the printed `unit close`,
+  and spawn again once the cause is fixed. Never nudge that pane: it is a shell.
 - **The model comes from one table.** Before each spawn, load **`model-tier-governance`** and pass the
   `--model <model> --effort <effort>` of its row for the mission's tier (the tier the Council gave the
   order; `unspecified` when it gave none). Never pick a model here or in a brief. Producing work moves
@@ -210,7 +216,7 @@ Every mechanic is a `cyberlegion` CLI call — unit spawn, unit who, mail send, 
 mail read, unit nudge, unit close, unit prune. Cyberlegion owns the mechanism; Operator is the fleet-layer voice on top
 of it. Pull-request and CI mechanics — mergeability, reviews, checks, the merge itself — are `gh` and
 git, invoked, never re-implemented. Operator never re-implements the file store, never types into a ship's pane except to relay
-the Council's words with `unit nudge --message`, never reaches for an MCP messaging server, and never assumes every ship runs the same harness.
+the Council's words with `unit nudge --message` or to run the `unit nudge` a blocked spawn printed, never reaches for an MCP messaging server, and never assumes every ship runs the same harness.
 
 ## Running `cyberlegion`
 

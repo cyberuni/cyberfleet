@@ -10899,7 +10899,7 @@ function resolvePrimaryRoot(exec) {
 	if (!commonDir) throw new WorktreeGitError("cannot resolve the primary checkout — not inside a git repository");
 	return dirname(commonDir);
 }
-// ../../node_modules/.pnpm/cyberlegion@2.4.0/node_modules/cyberlegion/dist/index.mjs
+// ../../node_modules/.pnpm/cyberlegion@2.5.0/node_modules/cyberlegion/dist/index.mjs
 /**
 * Transitional env-normalization seam (mux.feature: "a pane carrying only the legacy fast-path vars
 * is still honored"). cyber-mux's own fast-path reads `$CYBER_MUX`/`$CYBER_MUX_PANE` — its
@@ -11704,7 +11704,7 @@ function prune(ctx, options = {}) {
 	const cache = {};
 	for (const rec of listAgents(ctx.store)) {
 		if (!isPrunable(rec)) continue;
-		if ((!rec.pane ? now - new Date(rec.lastSeen).getTime() > STALE_MS : rec.pane.mux === "herdr" && rec.pane.terminal ? terminalGone(ctx, rec, rec.pane.terminal, cache) : paneGone(exec, rec.pane, lists)) && !options.busy?.(rec)) {
+		if ((!rec.pane ? now - new Date(rec.lastSeen).getTime() > 9e5 : rec.pane.mux === "herdr" && rec.pane.terminal ? terminalGone(ctx, rec, rec.pane.terminal, cache) : paneGone(exec, rec.pane, lists)) && !options.busy?.(rec)) {
 			rec.status = "exited";
 			saveAgent(ctx.store, rec);
 			marked.push(rec);
@@ -12144,6 +12144,101 @@ async function landedWorktrees(ctx) {
 	for (const root of roots.keys()) normalized.set(root, landed.has(await normalizeWorktreePath(root)));
 	return (root) => normalized.get(root) ?? false;
 }
+/**
+* Leases whose holder is a unit nothing has a record of. A record is what `unit close` and
+* `releaseExitedLeases` release a lease from, so once it is gone only the worktree's lock names the
+* lease, and no other pass would ever free it.
+*/
+const HOLDER_PREFIX = leaseHolder("");
+/** The holder's unit id and the lease, when the lock is a cyberlegion lease nothing has a record of. */
+function orphanLease(ctx, entry, isRecorded = () => false) {
+	const lease = parseLeaseReason(entry.locked);
+	if (!entry.linked || !lease?.holder.startsWith(HOLDER_PREFIX)) return void 0;
+	const id = lease.holder.slice(HOLDER_PREFIX.length);
+	if (listAgents(ctx.store).some((u) => u.id === id) || isRecorded(id)) return void 0;
+	return {
+		id,
+		leaseId: lease.leaseId,
+		holder: lease.holder
+	};
+}
+/** Why the lease on `entry`, a worktree of `primary`, must stay; `undefined` when it may be released. */
+async function orphanKeepReason(ctx, primary, entry, occupied = libraryOccupied) {
+	const exec = ctx.exec ?? realExec;
+	if (entry.prunable) return "its checkout is gone";
+	for (const unit of listAgents(ctx.store)) for (const checkout of [unit.worktree, unit.sharedWorktree]) if (checkout?.root && await normalizeWorktreePath(checkout.root) === entry.root) return "another unit points at its worktree";
+	if (entry.dirty !== false) return entry.dirty ? "uncommitted changes" : "cannot tell whether it has uncommitted changes";
+	if (entry.merged !== true) return "its work has not landed";
+	if (commitsOnNoRemote(exec, entry.root) && !headOnDefaultBranch(exec, primary, entry.root)) return "commits on no remote";
+	const file = await leaseFile(entry.root, asyncExec(exec));
+	if (!file || (ctx.now?.() ?? Date.now()) - statSync(file).mtimeMs < 9e5) return "leased in the last 15 minutes: a spawn may still be recording its unit";
+	const busy = await occupied(entry.root);
+	if (busy !== false) return busy ? "a live session works inside" : "cannot tell whether a session works inside";
+}
+/** Whether HEAD at `root` carries a commit no remote-tracking branch has. A repository git cannot
+* answer for counts as carrying one. */
+function commitsOnNoRemote(exec, root) {
+	const out = exec("git", [
+		"-C",
+		root,
+		"rev-list",
+		"--count",
+		"HEAD",
+		"--not",
+		"--remotes"
+	]);
+	return out === null || Number(out.trim()) !== 0;
+}
+/**
+* Whether the default branch holds what HEAD at `root` holds: HEAD is an ancestor of it, or HEAD's
+* changes collapsed to one commit are already applied there (a squash merge). A branch whose remote
+* branch is gone counts as landed for the library even with later commits, which this catches.
+*/
+function headOnDefaultBranch(exec, primary, root) {
+	const git = (...args) => exec("git", [
+		"-C",
+		root,
+		...args
+	]);
+	const target = exec("git", [
+		"-C",
+		primary,
+		"symbolic-ref",
+		"--short",
+		"refs/remotes/origin/HEAD"
+	]) || exec("git", [
+		"-C",
+		primary,
+		"symbolic-ref",
+		"--short",
+		"HEAD"
+	]);
+	if (!target) return false;
+	if (git("merge-base", "--is-ancestor", "HEAD", target) !== null) return true;
+	const base = git("merge-base", target, "HEAD");
+	if (!base) return false;
+	const squashed = exec("git", [
+		"-c",
+		"user.name=cyberlegion",
+		"-c",
+		"user.email=probe@cyberlegion.invalid",
+		"-C",
+		root,
+		"commit-tree",
+		"HEAD^{tree}",
+		"-p",
+		base.trim(),
+		"-m",
+		"squash probe"
+	]);
+	if (!squashed) return false;
+	return git("cherry", target, squashed.trim())?.startsWith("-") ?? false;
+}
+/** The worktree library's process probe: whether a live agent session works inside. */
+async function libraryOccupied(root) {
+	const sessions = await occupants(root).catch(() => void 0);
+	return sessions === void 0 ? void 0 : sessions.length > 0;
+}
 function stringifyCell(v) {
 	if (v == null) return "";
 	const s = String(v);
@@ -12447,7 +12542,7 @@ async function findStale(ctx, options = {}) {
 	const activity = readActivity(ctx, units);
 	const pullRequests = options.pullRequests ?? ghPullRequestStates(exec);
 	const occupied = options.occupied ?? libraryOccupied;
-	const repos = await readRepos(ctx, units);
+	const repos = await readRepos(ctx, units, options.from);
 	const repoOf = (root) => repos.byRoot.get(resolve(root));
 	const unpushed = (root) => commitsOnNoRemote(exec, root);
 	const findings = [];
@@ -12496,7 +12591,7 @@ async function findStale(ctx, options = {}) {
 			...await liveVerdict(entry, act, landed, unpushed)
 		});
 	}
-	for (const repo of repos.list) findings.push(...await orphans(ctx, repo, unpushed, occupied));
+	for (const repo of repos.list) findings.push(...await orphans(ctx, repo, unpushed, occupied, options.isRecorded));
 	return findings;
 }
 /** What would clean up an exited unit, mirroring what `unit prune` does with it. */
@@ -12574,7 +12669,7 @@ async function landedBy(repo, entry, pullRequests) {
 	return states.includes("MERGED") ? "pull request merged" : "pull request closed";
 }
 /** The linked worktrees under the repository's `<repo>.worktrees/` folder that no unit record names. */
-async function orphans(ctx, repo, unpushed, occupied) {
+async function orphans(ctx, repo, unpushed, occupied, isRecorded) {
 	const folder = await normalizeWorktreePath(worktreesDir(repo.primary)).catch(() => worktreesDir(repo.primary));
 	const named = /* @__PURE__ */ new Set();
 	for (const u of listAgents(ctx.store)) for (const checkout of [u.worktree, u.sharedWorktree]) if (checkout?.root) named.add(await normalizeWorktreePath(checkout.root).catch(() => resolve(checkout.root)));
@@ -12609,6 +12704,16 @@ async function orphans(ctx, repo, unpushed, occupied) {
 			action: "keep",
 			reason: `${reason}${held}`
 		});
+		if (orphanLease(ctx, entry, isRecorded)) {
+			const reason = await orphanKeepReason(ctx, repo.primary, entry, occupied);
+			found.push(reason ? keep(reason) : {
+				...base,
+				activity,
+				action: "prune",
+				reason: `its work landed${held}: prune releases it`
+			});
+			continue;
+		}
 		if (entry.dirty !== false) {
 			found.push(keep(dirtyReason(entry)));
 			continue;
@@ -12639,17 +12744,11 @@ function dirtyReason(entry) {
 	return entry?.dirty === true ? "uncommitted changes" : "cannot tell whether it has uncommitted changes";
 }
 /** Every repository a unit's worktree is in, with its worktrees listed once. */
-async function readRepos(ctx, units) {
+async function readRepos(ctx, units, from) {
 	const exec = asyncExec(ctx.exec ?? realExec);
 	const byPrimary = /* @__PURE__ */ new Map();
 	const byRoot = /* @__PURE__ */ new Map();
-	for (const unit of units) for (const checkout of [unit.worktree, unit.sharedWorktree]) {
-		if (!checkout?.root || !existsSync(checkout.root)) continue;
-		const primary = await primaryRoot({
-			from: checkout.root,
-			exec
-		}).catch(() => checkout.primaryRoot);
-		if (!primary) continue;
+	const read = async (primary) => {
 		let repo = byPrimary.get(primary);
 		if (!repo) {
 			const listed = await listWorktrees({
@@ -12663,6 +12762,21 @@ async function readRepos(ctx, units) {
 			};
 			byPrimary.set(primary, repo);
 		}
+		return repo;
+	};
+	const here = from ? await primaryRoot({
+		from,
+		exec
+	}).catch(() => void 0) : void 0;
+	if (here) await read(here);
+	for (const unit of units) for (const checkout of [unit.worktree, unit.sharedWorktree]) {
+		if (!checkout?.root || !existsSync(checkout.root)) continue;
+		const primary = await primaryRoot({
+			from: checkout.root,
+			exec
+		}).catch(() => checkout.primaryRoot);
+		if (!primary) continue;
+		const repo = await read(primary);
 		const normalized = await normalizeWorktreePath(checkout.root).catch(() => resolve(checkout.root));
 		const entry = repo.entries.get(normalized);
 		if (entry) repo.entries.set(resolve(checkout.root), entry);
@@ -12672,20 +12786,6 @@ async function readRepos(ctx, units) {
 		list: [...byPrimary.values()],
 		byRoot
 	};
-}
-/** Whether HEAD at `root` carries a commit no remote-tracking branch has. A repository git cannot
-* answer for counts as carrying one. */
-function commitsOnNoRemote(exec, root) {
-	const out = exec("git", [
-		"-C",
-		root,
-		"rev-list",
-		"--count",
-		"HEAD",
-		"--not",
-		"--remotes"
-	]);
-	return out === null || Number(out.trim()) !== 0;
 }
 /** The pull request states of one repository's branches, from one `gh pr list`. */
 function ghPullRequestStates(exec) {
@@ -12723,11 +12823,6 @@ function ghPullRequestStates(exec) {
 			return;
 		}
 	};
-}
-/** The worktree library's process probe: whether a live agent session works inside. */
-async function libraryOccupied(root) {
-	const sessions = await occupants(root).catch(() => void 0);
-	return sessions === void 0 ? void 0 : sessions.length > 0;
 }
 /** A record file exists but its content didn't parse as JSON — a torn write (crash mid-`writeFileSync`,
 * pre-atomic-write code path) or on-disk tampering. Carries the file path and the original parse
