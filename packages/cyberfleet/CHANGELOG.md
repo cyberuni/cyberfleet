@@ -1,5 +1,17 @@
 # cyberfleet
 
+## 0.12.2
+
+### Patch Changes
+
+- a16201b: Tell the Operator, in session and headless, what to do when a spawn cannot start the agent: no first message was sent, so report what a person must do instead of counting the pod as dispatched.
+- e2c534a: Update `cyberlegion` to 2.5.0, so that spawning a unit in a repository Claude Code does not trust yet starts the agent again. With 2.4.0 the spawn missed the reworded trust prompt, Claude Code exited, and the first message was typed into the shell.
+- 69b8326: Update runtime dependencies.
+- ddaa03b: Update runtime dependencies.
+- a969975: Update runtime dependencies.
+- 16ee53c: Update runtime dependencies.
+- 6cd24a7: Update runtime dependencies.
+
 ## 0.12.1
 
 ### Patch Changes
