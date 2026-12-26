@@ -109,7 +109,7 @@ async function main() {
 	const webRoot = fileURLToPath(new URL('..', import.meta.url))
 	const repoRoot = join(webRoot, '../..')
 	const config = await readFile(join(webRoot, 'astro.config.mjs'), 'utf8')
-	const base = config.match(/base:\s*'([^']+)'/)?.[1] ?? ''
+	const base = config.match(/base:\s*(?:process\.env\.SITE_BASE \?\? )?'([^']+)'/)?.[1] ?? ''
 
 	const pages = designPages(await readdir(join(repoRoot, SPEC_DIR, 'design')))
 	const outDir = join(webRoot, 'src/content/docs/design')
