@@ -108,6 +108,11 @@ out the exact reply command, as the in-session Operator's does: `cyberlegion mai
 the same send with `--to operator` when the return handle resolves to no live unit, and never the
 harness's own messaging tool, which cannot reach cyberlegion handles.
 
+- **A spawn that exits non-zero has not started the pod.** No first message was sent; stderr says what
+  a person must do and prints a `then:` command. Hold the mission and batch a decision-request with
+  both, and leave the prompt and the printed `unit nudge` to that person. On `trust: exited` the pane
+  is a shell: put why it exited in the packet, run the printed `unit close`, and do not spawn that
+  mission again this tick.
 - **The model comes from one table.** Before each spawn, load **`model-tier-governance`** by name and
   pass the `--model <model> --effort <effort>` of its row for the mission's `model-tier` (read from
   the `modelTier` field `ready` emits). An unknown
