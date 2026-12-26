@@ -31,3 +31,5 @@ minimumReleaseAgeExclude:
   - 'cyber-mux@0.13.0'
   # min-release-age: exempt cyberlegion@2.4.0 until 2026-12-19T21:05:00Z
   - 'cyberlegion@2.4.0'
+  # min-release-age: exempt cyberlegion@2.5.0 until 2026-12-27T10:49:00Z
+  - 'cyberlegion@2.5.0'
