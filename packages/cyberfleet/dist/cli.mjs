@@ -2893,7 +2893,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
 		if (!allowedValues.includes(position)) throw new Error(`Unexpected value for position to addHelpText.
 Expecting one of '${allowedValues.join("', '")}'`);
 		const helpEvent = `${position}Help`;
-		this.on(helpEvent, (context) => {
+		this.on(helpEvent, (/** @type {HelpTextEventContext} */ context) => {
 			let helpStr;
 			if (typeof text === "function") helpStr = text({
 				error: context.error,
@@ -2984,6 +2984,28 @@ const nodeExec$2 = (cmd, args) => {
 function withReason$1(exec, message) {
 	return exec.lastError ? `${message} — ${exec.lastError}` : message;
 }
+[...[
+	{
+		extension: ".json",
+		format: "json"
+	},
+	{
+		extension: ".yaml",
+		format: "yaml"
+	},
+	{
+		extension: ".yml",
+		format: "yaml"
+	},
+	{
+		extension: ".toml",
+		format: "toml"
+	},
+	{
+		extension: ".txt",
+		format: "txt"
+	}
+].map(({ extension }) => extension)];
 new Set("a an and are as at be by can do does for from has have how in into is it its of on or that the their this to what when which with without".split(" "));
 /** The repository that holds the registry, its branch, and the folder of entries in it. */
 const interfaceRegistry = {
@@ -3043,7 +3065,7 @@ const harnessIds = [
 		format: "txt"
 	}
 ].map(({ extension }) => extension);
-// ../../node_modules/.pnpm/cyber-agentkit@2.29.0/node_modules/cyber-agentkit/dist/index.js
+// ../../node_modules/.pnpm/cyber-agentkit@2.32.0/node_modules/cyber-agentkit/dist/index.js
 const claudeUsage = {
 	event: "result",
 	tokens: "usage",
@@ -3602,22 +3624,6 @@ function installedHarnesses({ env = process.env, platform = process.platform } =
 	const grok = found.find((entry) => entry.harness === "grok");
 	return grok === void 0 ? found : found.filter((entry) => entry.harness !== "cursor" || !sameFile(entry.path, grok.path));
 }
-/** A section id: a letter, then letters, digits, and hyphens. */
-const idGrammar = "[A-Za-z][A-Za-z0-9-]*";
-/**
-* An entry id (instruction-model K13, R59): it starts with a letter, and `.` joins parts that are not empty, so `UC7.1` is
-* valid, and `UC.`, `.UC`, `a..b`, and `7.1` are not.
-*/
-const entryIdGrammar = "[A-Za-z][A-Za-z0-9-]*(?:\\.[A-Za-z0-9-]+)*";
-const name = idGrammar;
-/**
-* A namespace is a plugin's name, which may hold ASCII letters, digits, `_`, and `-`, and `.` between non-empty parts
-* (Codex's `validate_plugin_segment`, E-CODEX-P8). It never holds `:`, `/`, or whitespace.
-*/
-const namespacePattern = "[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*";
-new RegExp(`^(?:${namespacePattern}:)?(?:${name}/)*${entryIdGrammar}$`);
-new RegExp(`^(?:(${namespacePattern}):)?(${idGrammar})$`);
-new RegExp(`^(?:(${namespacePattern}):)?(${entryIdGrammar})$`);
 // ../../node_modules/.pnpm/cyber-mux@0.13.0/node_modules/cyber-mux/dist/backend-zYJ536sk.mjs
 const KNOWN_MUX$1 = [
 	"tmux",
@@ -9756,7 +9762,7 @@ function lastLines$1(text, n) {
 	const lines = text.split("\n");
 	return lines.slice(Math.max(0, lines.length - n)).join("\n");
 }
-// ../../node_modules/.pnpm/cyber-agentkit@2.29.0/node_modules/cyber-agentkit/dist/worktrees.js
+// ../../node_modules/.pnpm/cyber-agentkit@2.32.0/node_modules/cyber-agentkit/dist/worktrees.js
 /**
 * Whether a checkout has uncommitted changes, tracked or untracked, or `undefined` when git could not
 * say. `undefined` is not `false`: a caller deciding whether a worktree is safe to reuse must not read
