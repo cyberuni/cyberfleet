@@ -172,7 +172,9 @@ version:
 2. The installed cyberlegion plugin: read `~/.claude/plugins/installed_plugins.json` now, take the
    `installPath` of its `cyberlegion@<marketplace>` entry, and run `node
    <installPath>/bin/cyberlegion.mjs`.
-3. `npx -y cyberlegion@2.5.0`.
+3. `npx -y --prefix="$(mktemp -d)" cyberlegion@2.5.0`. Keep the empty `--prefix` folder and stay
+   in your working directory: without it, npx run from a pnpm workspace can skip the download and
+   fail with `cyberlegion: not found`.
 
 When no rung resolves, stop the tick and report it up the relay with the
 install hint: install the `cyberlegion` plugin beside this one, or `npm install -g

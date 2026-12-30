@@ -14,7 +14,7 @@ if (!existsSync(cli)) {
 	process.stderr.write(
 		`cyberfleet: the built CLI is missing: ${cli}\n` +
 			'This install has no dist/ — it is a source checkout that was never built.\n' +
-			`Run the published CLI of the same version instead: npx -y cyberfleet@${version}\n` +
+			`Run the published CLI of the same version instead: npx -y --prefix="${dir}" cyberfleet@${version}\n` +
 			`Or build it in place: pnpm install && pnpm build (in ${join(dir, '..')})\n`,
 	)
 	process.exit(1)
