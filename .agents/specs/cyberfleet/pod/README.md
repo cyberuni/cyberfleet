@@ -67,7 +67,7 @@ HAL tell is earned). All four eval layers carry signal.
 - **Resolve `cyberlegion` fresh, never from a remembered path** — a plugin-only install puts no
   `cyberlegion` on `PATH`, so the skill names the order: `PATH`, then the installed plugin's
   `installPath` read now from `~/.claude/plugins/installed_plugins.json`, then `npx -y
-  cyberlegion@<pin>` with the pin from the plugin's bundled `.plugin/pins.json`. A rung reporting a
+  --prefix="$(mktemp -d)" cyberlegion@<pin>` with the pin from the plugin's bundled `.plugin/pins.json`. A rung reporting a
   version below the pin is skipped; nothing resolving stops with an install hint. Re-resolving after a
   plugin reload is what keeps a stale versioned cache path from silently running an older CLI
   (cyberfleet#66).

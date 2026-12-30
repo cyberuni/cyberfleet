@@ -52,7 +52,9 @@ describe('bin/cyberfleet.mjs at an install location', () => {
 		expect(res.status).not.toBe(0)
 		expect(res.stderr).not.toContain('ERR_MODULE_NOT_FOUND')
 		expect(res.stderr).toContain(join(root, 'dist', 'cli.mjs'))
-		expect(res.stderr).toContain(`npx -y cyberfleet@${VERSION}`)
+		// --prefix points at bin/, which has no node_modules, so a nested pnpm workspace copy can't
+		// make npx skip the download.
+		expect(res.stderr).toContain(`npx -y --prefix="${join(root, 'bin')}" cyberfleet@${VERSION}`)
 	})
 })
 
