@@ -18,7 +18,7 @@ let calls: string[][]
 const caller = { id: 'self0000', handle: 'council' }
 
 function git(cwd: string, ...args: string[]): string {
-	return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim()
+	return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 }
 
 function commit(cwd: string, file: string, text = file) {

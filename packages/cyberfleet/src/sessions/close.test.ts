@@ -192,7 +192,7 @@ describe('sessions close: guards', () => {
 
 describe('sessions close: with cyberlegion', () => {
 	function git(cwd: string, ...args: string[]) {
-		return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim()
+		return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 	}
 
 	it('removes a closed unit with its worktree, and refuses one whose worktree got dirty since the plan', async () => {
