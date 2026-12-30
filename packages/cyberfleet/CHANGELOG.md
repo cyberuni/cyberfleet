@@ -1,5 +1,16 @@
 # cyberfleet
 
+## 0.12.3
+
+### Patch Changes
+
+- 9b366ea: Fix the hand-written `npx` fallbacks in the `headless-operator` agent and in the missing-build error of the `cyberfleet` bin. They now pass `--prefix`, so they no longer fail with `<bin>: not found` when run from a pnpm workspace that has the package as a nested dependency.
+- 145f928: Update runtime dependencies.
+- 807e577: Update runtime dependencies.
+- fc33597: Update runtime dependencies.
+- c5c5d80: Update runtime dependencies.
+- b551755: Update runtime dependencies.
+
 ## 0.12.2
 
 ### Patch Changes
