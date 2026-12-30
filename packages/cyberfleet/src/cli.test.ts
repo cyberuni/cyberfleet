@@ -172,19 +172,7 @@ describe('captain and pod verbs', () => {
 	function project(): string {
 		const dir = join(work, 'alpha')
 		execFileSync('git', ['init', '-q', '-b', 'main', dir])
-		execFileSync('git', [
-			'-C',
-			dir,
-			'-c',
-			'user.name=t',
-			'-c',
-			'user.email=t@t',
-			'commit',
-			'-q',
-			'--allow-empty',
-			'-m',
-			'i',
-		])
+		execFileSync('git', ['-C', dir, 'commit', '-q', '--allow-empty', '-m', 'i'])
 		return dir
 	}
 

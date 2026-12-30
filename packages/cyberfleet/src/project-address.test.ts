@@ -18,7 +18,7 @@ function repo(name: string, worktree: string) {
 	const root = join(work, name)
 	execFileSync('git', ['init', '-q', '-b', 'main', root])
 	const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args])
-	git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
+	git('commit', '-q', '--allow-empty', '-m', 'i')
 	const tree = join(work, `${name}.worktrees`, worktree)
 	git('worktree', 'add', '-q', '-b', worktree, tree)
 	return { root, tree }

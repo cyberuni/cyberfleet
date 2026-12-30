@@ -32,7 +32,7 @@ function git(cwd: string, ...args: string[]) {
 function repo(name: string, ...worktrees: string[]) {
 	const root = join(work, name)
 	execFileSync('git', ['init', '-q', '-b', 'main', root])
-	git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+	git(root, 'commit', '-q', '--allow-empty', '-m', 'init')
 	const trees = worktrees.map((w) => {
 		const path = join(work, `${name}.worktrees`, w)
 		git(root, 'worktree', 'add', '-q', '-b', w, path)
