@@ -1,5 +1,13 @@
 # cyberfleet
 
+## 0.12.4
+
+### Patch Changes
+
+- e19aa60: Update runtime dependencies.
+- 8352930: Update runtime dependencies.
+- 47632ab: Update runtime dependencies.
+
 ## 0.12.3
 
 ### Patch Changes
