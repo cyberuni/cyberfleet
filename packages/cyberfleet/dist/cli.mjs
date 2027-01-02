@@ -13442,7 +13442,7 @@ function writeBinding(ctx, binding) {
 	renameSync(tmp, file);
 	return binding;
 }
-// ../../node_modules/.pnpm/cyber-mux@0.14.0/node_modules/cyber-mux/dist/exec-748946b7.mjs
+// ../../node_modules/.pnpm/cyber-mux@0.15.0/node_modules/cyber-mux/dist/exec-748946b7.mjs
 const nodeExec = (cmd, args) => {
 	try {
 		const out = execFileSync(cmd, args, {
@@ -13469,7 +13469,7 @@ const nodeExec = (cmd, args) => {
 function withReason(exec, message) {
 	return exec.lastError ? `${message} — ${exec.lastError}` : message;
 }
-// ../../node_modules/.pnpm/cyber-mux@0.14.0/node_modules/cyber-mux/dist/backend-b1389f98.mjs
+// ../../node_modules/.pnpm/cyber-mux@0.15.0/node_modules/cyber-mux/dist/backend-b1389f98.mjs
 const KNOWN_MUX = [
 	"tmux",
 	"rmux",
@@ -17698,6 +17698,16 @@ const TMUX_WORKSPACE_GROUP_OPTION = "@cm_ws";
 */
 const TMUX_TAB_NAME_OPTION = "@cm_tab";
 /**
+* Make a value tmux would format-expand mean only itself. `-c`, `new-window -n`, `rename-window` and
+* `select-pane -T` are expanded as formats, so `#(…)` in any of them runs a shell command (verified on
+* 3.7c with a client attached; without one the job may not start, which hides it). A template supplies
+* these through `dir` and `label`. Doubling `#` is the format language's escape; a `#[` style run is
+* left alone, since it runs nothing and tmux keeps both halves of a doubled one.
+*/
+function literal(value) {
+	return value.replace(/#+(?![#[])/g, (run) => run + run);
+}
+/**
 * `-u`, led on EVERY tmux invocation this adapter makes.
 *
 * tmux(1): "-u  Write UTF-8 output to the terminal even if the first environment variable of LC_ALL,
@@ -17808,7 +17818,7 @@ const tmuxMuxAdapter = withJumpHistory({
 			...opts.from ? ["-t", opts.from.id] : [],
 			...env,
 			"-c",
-			opts.cwd,
+			literal(opts.cwd),
 			"-P",
 			"-F",
 			format
@@ -17818,7 +17828,7 @@ const tmuxMuxAdapter = withJumpHistory({
 			"-d",
 			...env,
 			"-c",
-			opts.cwd,
+			literal(opts.cwd),
 			"-P",
 			"-F",
 			format
@@ -17834,13 +17844,13 @@ const tmuxMuxAdapter = withJumpHistory({
 				...size,
 				...env,
 				"-c",
-				opts.cwd,
+				literal(opts.cwd),
 				"-P",
 				"-F",
 				format
 			];
 		}
-		if (window && opts.label) args.splice(1, 0, "-n", opts.label);
+		if (window && opts.label) args.splice(1, 0, "-n", literal(opts.label));
 		const out = runTmux(exec, args);
 		if (!out) throw new Error(withReason(exec, `tmux ${args[0]} failed`));
 		const [pane, windowId] = splitOpenReport(out, args[0]);
@@ -17859,7 +17869,7 @@ const tmuxMuxAdapter = withJumpHistory({
 				"rename-window",
 				"-t",
 				target.id,
-				name
+				literal(name)
 			]);
 			return;
 		}
@@ -17868,7 +17878,7 @@ const tmuxMuxAdapter = withJumpHistory({
 			"-t",
 			target.id,
 			"-T",
-			name
+			literal(name)
 		]);
 	},
 	group(exec, target, group, name) {
