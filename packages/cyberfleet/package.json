@@ -47,7 +47,7 @@
 		"@repobuddy/vitest": "3.1.0",
 		"@types/node": "^24.10.1",
 		"commander": "^15.0.0",
-		"cyber-mux": "^0.14.0",
+		"cyber-mux": "^0.15.0",
 		"cyberlegion": "^2.5.0",
 		"tsdown": "^0.23.0",
 		"tsx": "^4.22.3",
